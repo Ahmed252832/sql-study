@@ -2,6 +2,7 @@
 {
 const { S, save, esc, $, iso } = OL, APP = "1z0-171-study-planner", plus = (s, n) => { const [y, m, d] = s.split("-").map(Number); return iso(new Date(y, m - 1, d + n)); }, nice = d => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 let busy = false;
+if (!window.firstStart) OL.flag("Saved in this browser");
 
 /* ---------- progress link: the progress itself is packed into the part after #, which browsers never send to a server ---------- */
 const pipe = async (bytes, t) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(t)).arrayBuffer());

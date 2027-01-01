@@ -53,14 +53,5 @@ function route() {
 }
 let prev = location.hash; addEventListener("hashchange", () => { if (prev !== location.hash) scrollTo(0, 0); prev = location.hash; route(); });
 route();
-OL.connect(() => { const a = document.activeElement; if (a && /^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName)) return; if (location.hash === "#lab" || tests.running() || (location.hash === "#practice" && OL.practice.busy())) return; route(); });
 
-/* desktop app: icon and window there, an install button in the Claude desktop app */
-(async () => {
-  try {
-    const dk = window.claude?.use ? await claude.use("desktop") : null; if (!dk) return;
-    if (dk.app) { const c = document.createElement("canvas"); c.width = c.height = 256; const x = c.getContext("2d"); x.fillStyle = "#ffd84a"; x.beginPath(); x.roundRect(12, 12, 232, 232, 52); x.fill(); x.fillStyle = "#101418"; x.textAlign = "center"; x.font = "800 92px Manrope, sans-serif"; x.fillText("SQL", 128, 142); x.fillRect(58, 170, 140, 16); dk.app.dock.setIcon(c.toDataURL("image/png")).catch(() => { }); dk.window.setOptions({ width: 1240, height: 840, minWidth: 420, minHeight: 560 }).catch(() => { }); }
-    const b = $("install"), show = s => { b.hidden = !(s === "available" || (s === "installed" && dk.install.open && !dk.app)); b.textContent = s === "installed" ? "Open desktop app" : "Install desktop app"; b.onclick = () => dk.install[s === "installed" ? "open" : "request"]().then(r => { if (r === "installed") show(r); }, () => { }); }; show(await dk.install.state());
-  } catch (e) { }
-})();
 }
