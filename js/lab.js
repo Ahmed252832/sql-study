@@ -140,9 +140,9 @@ function check(v) {
   const c = cur(), text = ed.value, s = dset(); if (!c) return; ed.close(); clearTimeout(timer); live(); if (!text.trim()) { steps = null; return out(`<p class="mute">Write your answer first.</p>`); }
   const need = missing(text, get(dbs, s), v); if (need.length) return vars(need, x => check({ ...v, ...x })); const { V, l, d, extra } = judge(c, text, v), show = l.map(block).join(""); last = l; view = "result"; trace(d, l);
   remember(text, V.ok); const ky = key(); if (!V.ok && ky && !l.some(r => r.kind === "err")) put(ky); if (V.ok && ky && !helped && S.again[ky] && S.again[ky] <= today()) { delete S.again[ky]; save("lab"); }
-  if (V.ok && ky) { S.task[ky] = helped && S.task[ky] !== 1 ? 2 : 1; save("stats"); OL.bump(3); task(); }
+  const fresh1 = V.ok && ky && !S.task[ky]; if (V.ok && ky) { S.task[ky] = helped && S.task[ky] !== 1 ? 2 : 1; save("stats"); OL.bump(3); task(); }
   const sol = V.ok && OL.format(c.s).replace(/\s+/g, " ").toUpperCase() !== OL.format(text).replace(/\s+/g, " ").replace(/;$/, "").toUpperCase() ? `<details class="other"><summary>Compare with another solution</summary><pre class="pat">${color(OL.format(c.s))}</pre></details>` : "";
-  out(`<div class="verdict ${V.ok ? "good" : "miss"}"><strong>${V.ok ? "Correct" : "Not yet"}</strong>${V.ok ? "Your answer is right, also on a second set of data." : esc(V.why)}${V.ok ? `<div style="margin-top:10px"><button type="button" class="btn main" data-nx>${T.ag ? "Back to the list" : "Next"}</button></div>` : ""}</div>${sol}${extra}${V.ok ? tips(l, d) : ""}${show}`); const nx = $("out").querySelector("[data-nx]"); if (nx) nx.focus({ preventScroll: true });
+  out(`<div class="verdict ${V.ok ? "good" : "miss"}"><strong>${V.ok ? "Correct" : "Not yet"}</strong>${V.ok ? "Your answer is right, also on a second set of data." : esc(V.why)}${V.ok ? `<div style="margin-top:10px"><button type="button" class="btn main" data-nx>${T.ag ? "Back to the list" : "Next"}</button></div>` : ""}</div>${sol}${extra}${V.ok ? tips(l, d) : ""}${show}`); if (fresh1) OL.cheer($("out").querySelector(".verdict"), 34); const nx = $("out").querySelector("[data-nx]"); if (nx) nx.focus({ preventScroll: true });
 }
 /* is this text a right answer to the task? Runs on two sets of data, never on the practice tables */
 function judge(c, text, v) {
