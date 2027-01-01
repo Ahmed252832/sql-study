@@ -1,8 +1,8 @@
 /* Tools for the SQL Lab: table diagram, join writer, and the choice of tasks for the timed SQL test */
 {
-const { esc, C, ADV } = OL;
+const { esc, C, ADV, PROJ } = OL;
 const fks = d => [...d.T.values()].flatMap(t => t.cs.filter(c => c.ty === "R" && d.T.has(c.rt)).map(c => ({ t: t.n, c: c.cols, rt: c.rt, rc: c.rc || d.T.get(c.rt).cs.find(k => k.ty === "P")?.cols || [] })));
-const PLACE = { LOCATIONS: 0, JOB_GRADES: 0, DEPARTMENTS: 1, JOBS: 1, EMPLOYEES: 2, JOB_HISTORY: 2, CUSTOMERS: 0, ORDERS: 1, ORDER_ITEMS: 2, PRODUCTS: 1 };
+const PLACE = { LOCATIONS: 0, JOB_GRADES: 0, DEPARTMENTS: 1, JOBS: 1, EMPLOYEES: 2, JOB_HISTORY: 2, CUSTOMERS: 0, ORDERS: 1, ORDER_ITEMS: 2, PRODUCTS: 1, TEACHERS: 0, COURSES: 1, ENROLMENTS: 2, STUDENTS: 1 };
 function diagram(d) {
   const W = 172, G = 58, R = 21, y = [8, 8, 8], box = {}, F = fks(d); let s = "", lines = "";
   for (const t of d.T.values()) { const k = PLACE[t.n] ?? y.indexOf(Math.min(...y)), h = 32 + t.cols.length * R + 6; box[t.n] = { k, x: 8 + k * (W + G), y: y[k], h, t }; y[k] += h + 34; }
@@ -28,7 +28,7 @@ function joinSql(d, A, B) {
 const KINDS = { exam: ["Exam topics", 10, 30, "3 easy, 5 medium and 2 hard tasks, each from a different day where possible."], quick: ["Quick test", 5, 12, "5 tasks on the exam topics, for a short break."], extra: ["Extra topics", 6, 25, "Ranking, totals, trees and pivots. These aren't in the exam syllabus."] };
 const MIX = { exam: [3, 5, 2], quick: [2, 2, 1], extra: [2, 3, 1] };
 function pickTest(kind, solved) {
-  const pool = Object.keys(C).filter(d => d !== "P" && !!ADV[d] === (kind === "extra")).flatMap(d => C[d].map((c, i) => ({ d, i, l: c.l, w: Math.random() - (solved[`${d}-${i}`] ? 0 : .6), c }))).filter(x => !/&/.test(x.c.s)).sort((a, b) => a.w - b.w), out = [], days = {};
+  const pool = Object.keys(C).filter(d => !PROJ[d] && !!ADV[d] === (kind === "extra")).flatMap(d => C[d].map((c, i) => ({ d, i, l: c.l, w: Math.random() - (solved[`${d}-${i}`] ? 0 : .6), c }))).filter(x => !/&/.test(x.c.s)).sort((a, b) => a.w - b.w), out = [], days = {};
   MIX[kind].forEach((n, k) => { for (let j = 0; j < n; j++) { const l = pool.filter(x => x.l === k + 1 && !out.includes(x)).sort((a, b) => (days[a.d] || 0) - (days[b.d] || 0)); const x = l[0]; if (x) { out.push(x); days[x.d] = (days[x.d] || 0) + 1; } } });
   return out.map(x => [x.d, x.i]);
 }

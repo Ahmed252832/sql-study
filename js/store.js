@@ -1,7 +1,7 @@
 /* Saved state: everything stays in this browser (localStorage) */
 {
-const KEY = "oz171-planner-v1", S = { start: "2027-01-02", exam: "2027-01-24", look: "auto", code: "normal", days: {}, runs: {}, sec: {}, miss: {}, task: {}, rec: {}, seen: {}, cards: {}, drill: {}, act: {}, list: {}, saved: {}, again: {}, sqlt: {}, step: {}, time: {} };
-const DOCS = { stats: ["sec", "miss", "task", "rec", "seen"], cards: ["cards"], drill: ["drill", "act"], check: ["list"], lab: ["saved", "again", "sqlt"], time: ["step", "time"] };
+const KEY = "oz171-planner-v1", S = { start: "2027-01-02", exam: "2027-01-24", look: "auto", code: "normal", days: {}, runs: {}, sec: {}, miss: {}, task: {}, rec: {}, seen: {}, cards: {}, drill: {}, act: {}, list: {}, saved: {}, again: {}, sqlt: {}, step: {}, time: {}, star: {}, att: {}, cfg: {} };
+const DOCS = { stats: ["sec", "miss", "task", "rec", "seen"], cards: ["cards"], drill: ["drill", "act"], check: ["list"], lab: ["saved", "again", "sqlt"], time: ["step", "time"], bank: ["star", "att", "cfg"] };
 const merge = o => { if (!o) return; for (const k of ["start", "exam"]) if (/^\d{4}-\d\d-\d\d$/.test(o[k])) S[k] = o[k]; if (/^(auto|light|dark)$/.test(o.look)) S.look = o.look; if (/^(small|normal|large)$/.test(o.code)) S.code = o.code; for (const k of ["days", "runs", ...Object.values(DOCS).flat()]) if (o[k] && typeof o[k] === "object") S[k] = { ...o[k] }; };
 try { merge(JSON.parse(localStorage.getItem(KEY))); } catch (e) { }
 const flag = t => { document.getElementById("saveState").textContent = t; };
