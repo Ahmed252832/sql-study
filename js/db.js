@@ -573,7 +573,8 @@ class DB {
   script(text, opt = {}) {
     const out = [];
     for (const { sql, at } of split(text)) {
-      try { const r = this.exec(sql, opt); out.push({ sql, at, ...r }); if (r.kind === "vars") break; }
+      const old = [...this.T.values()].map(t => [t, t.rows]); /* what changed, for the 3D view */
+      try { const r = this.exec(sql, opt), ch = r.kind === "rows" ? [] : old.filter(([t, x]) => this.T.get(t.n) === t && t.rows !== x).map(([t, x]) => ({ t, from: x, to: t.rows })); out.push({ sql, at, ...r, ...(ch.length ? { ch } : {}) }); if (r.kind === "vars") break; }
       catch (e) { if (!e.code && !e.lab) { if (OL.debug) throw e; e = new Lab("The lab hit a problem with this statement. It may still be valid Oracle SQL."); } out.push({ sql, at, kind: "err", msg: e.message, code: e.code, lab: e.lab, pos: e.pos === undefined ? undefined : at + e.pos }); if (opt.stop) break; }
     }
     return out;
