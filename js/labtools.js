@@ -3,6 +3,7 @@
 const { esc, C, ADV, PROJ } = OL;
 const fks = d => [...d.T.values()].flatMap(t => t.cs.filter(c => c.ty === "R" && d.T.has(c.rt)).map(c => ({ t: t.n, c: c.cols, rt: c.rt, rc: c.rc || d.T.get(c.rt).cs.find(k => k.ty === "P")?.cols || [] })));
 const PLACE = { LOCATIONS: 0, JOB_GRADES: 0, DEPARTMENTS: 1, JOBS: 1, EMPLOYEES: 2, JOB_HISTORY: 2, CUSTOMERS: 0, ORDERS: 1, ORDER_ITEMS: 2, PRODUCTS: 1, TEACHERS: 0, COURSES: 1, ENROLMENTS: 2, STUDENTS: 1 };
+OL.PLACE = PLACE; OL.fks = fks;
 function diagram(d) {
   const W = 172, G = 58, R = 21, y = [8, 8, 8], box = {}, F = fks(d); let s = "", lines = "";
   for (const t of d.T.values()) { const k = PLACE[t.n] ?? y.indexOf(Math.min(...y)), h = 32 + t.cols.length * R + 6; box[t.n] = { k, x: 8 + k * (W + G), y: y[k], h, t }; y[k] += h + 34; }
@@ -13,7 +14,7 @@ function diagram(d) {
     lines += `<path class="el" marker-end="url(#ar)" d="${p}"><title>${esc(f.t)}.${esc(f.c.join(", "))} points to ${esc(f.rt)}</title></path>`;
   });
   const H = Math.max(...y) - 20, TW = 3 * W + 2 * G + 76;
-  return `<div class="res"><div class="src">Table diagram</div><div class="scroll erd"><svg viewBox="0 0 ${TW} ${H}" width="${TW}" height="${H}" role="img" aria-label="Diagram of the tables and their foreign keys. The list below has the same links."><defs><marker id="ar" viewBox="0 0 8 8" refX="1" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" class="ea"/></marker></defs>${lines}${s}</svg></div><p class="note">Each arrow goes from a foreign key (FK) to the primary key (PK) it points to.</p><details class="rel"><summary>The same links as join conditions</summary><ul>${F.map(f => `<li><code>${esc(f.c.map((c, i) => `${f.t}.${c} = ${f.rt}.${f.rc[i]}`).join(" AND ").toLowerCase())}</code></li>`).join("")}</ul></details></div>`;
+  return `<div class="m3" id="map3"><div class="mbar"><div class="ms" role="status"></div></div></div><details class="rel flat"><summary>Show the flat diagram and the join conditions</summary><div class="res"><div class="src">Table diagram</div><div class="scroll erd"><svg viewBox="0 0 ${TW} ${H}" width="${TW}" height="${H}" role="img" aria-label="Diagram of the tables and their foreign keys. The list below has the same links."><defs><marker id="ar" viewBox="0 0 8 8" refX="1" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" class="ea"/></marker></defs>${lines}${s}</svg></div><p class="note">Each arrow goes from a foreign key (FK) to the primary key (PK) it points to.</p><details class="rel"><summary>The same links as join conditions</summary><ul>${F.map(f => `<li><code>${esc(f.c.map((c, i) => `${f.t}.${c} = ${f.rt}.${f.rc[i]}`).join(" AND ").toLowerCase())}</code></li>`).join("")}</ul></details></div></details>`;
 }
 /* shortest way between two tables through the foreign keys, written as joins */
 function joinSql(d, A, B) {

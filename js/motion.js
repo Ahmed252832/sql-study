@@ -6,10 +6,12 @@ const on = OL.moves = () => S.fx !== "calm" && !calm.matches;
 let el = null; const SEL = ".day,.test,.flash", flat = () => { if (el) { el.style.removeProperty("--rx"); el.style.removeProperty("--ry"); el = null; } };
 addEventListener("pointermove", e => {
   const t = fine.matches && on() && e.target.closest ? e.target.closest(SEL) : null; if (t !== el) flat(); if (!t) return; el = t;
-  const r = t.getBoundingClientRect(), k = Math.min(9, 1700 / r.width); t.style.setProperty("--ry", `${((e.clientX - r.left) / r.width - .5) * k}deg`); t.style.setProperty("--rx", `${(.5 - (e.clientY - r.top) / r.height) * k}deg`);
+  const r = t.getBoundingClientRect(), k = Math.min(18, 3600 / r.width); t.style.setProperty("--ry", `${((e.clientX - r.left) / r.width - .5) * k}deg`); t.style.setProperty("--rx", `${(.5 - (e.clientY - r.top) / r.height) * k}deg`);
 }, { passive: true }); document.addEventListener("pointerleave", flat);
 /* a panel swings down when its content changes */
 OL.swing = (x, ms = 340) => { if (x && on() && x.animate) x.animate([{ transform: "perspective(1500px) rotateX(-16deg)", transformOrigin: "50% 0", opacity: .35 }, { transform: "perspective(1500px) rotateX(0deg)", transformOrigin: "50% 0", opacity: 1 }], { duration: ms, easing: "cubic-bezier(.2,.9,.3,1.15)" }); };
+/* a page or a question comes in like the next side of a cube */
+OL.turn = (x, dir = 1, ms = 520) => { if (!x || !on() || !x.animate) return; const r = Math.min(x.clientWidth || 900, 1200) / 2, f = a => `perspective(1700px) translateZ(${-r}px) rotateY(${a}deg) translateZ(${r}px)`; x.animate([{ transform: f(62 * dir), opacity: .2 }, { transform: f(0), opacity: 1 }], { duration: ms, easing: "cubic-bezier(.2,.85,.25,1)" }); };
 /* small database discs fly up from an element */
 let cv = null, P = [], run = 0; const C = [["#ffd84a", "#c99b00"], ["#2f7bea", "#0b4aa8"], ["#ffffff", "#aebfd6"], ["#ffd84a", "#c99b00"]];
 function frame(t) {

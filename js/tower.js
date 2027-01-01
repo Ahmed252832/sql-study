@@ -1,105 +1,54 @@
-/* The study tower: a database cylinder with one step for each of the 20 days. Plain WebGL, no library.
-   Yellow steps are done, the cylinder fills with every finished day, and the ball marks the open day. */
+/* The study world: a glass database cylinder that fills with gold, 20 steps around it, and a ball on the open day */
 {
-const { S, PLAN } = OL, N = 20, STEP = Math.PI / 5, RISE = .215, R0 = 1, RD = .68, RP = R0 + RD * .78, HD = .3, Y0 = .42, TOP = Y0 + N * RISE + .28, TAU = Math.PI * 2;
-const VS = `attribute vec3 p;attribute vec3 n;uniform mat4 uM;uniform vec3 uC;uniform vec3 uS;uniform float uF,uT;uniform int uK;varying vec3 P,Nn,Lp;
-void main(){vec3 q=p*uS,m=normalize(n/uS);float c=cos(uF),s=sin(uF);q.yz=mat2(c,s,-s,c)*q.yz;m.yz=mat2(c,s,-s,c)*m.yz;
-if(uK==3){float a=p.x*5.-uT*5.;q.z+=sin(a)*.1*p.x;m=normalize(vec3(-cos(a)*.5*p.x,.15,1.));}
-Lp=p;P=q+uC;Nn=m;gl_Position=uM*vec4(P,1.);}`;
-const FS = `precision highp float;precision highp int;varying vec3 P,Nn,Lp;uniform vec3 uC,uA,uB,uI,uE,uN,uO;uniform float uX,uY,uL,uG,uSh;uniform int uK;uniform sampler2D uTx;uniform vec2 uU;
-vec3 li(vec3 c){return pow(c,vec3(2.2));}
-void main(){
-if(uK==4){float d=length(Lp.xz);gl_FragColor=vec4(0.,0.,0.,uSh*pow(max(0.,1.-d),1.6));return;}
-vec3 n=normalize(Nn),v=normalize(uE-P),l=normalize(vec3(-.5,1.,.62));vec3 c=li(mix(uA,uB,uX));float ao=1.;
-if(uK==1){float r=length(P.xz);ao*=mix(.62,1.,smoothstep(${R0.toFixed(2)},${(R0 + .55).toFixed(2)},r));
- if(n.y>.5){vec2 o=P.xz-uN.xz+l.xz*(uN.y-P.y-.15)*.6;ao*=mix(1.,mix(.62,1.,smoothstep(${(RD * .72).toFixed(2)},${(RD * 1.12).toFixed(2)},length(o))),step(.5,uL));
- float h=max(0.,uO.y-P.y);ao*=mix(mix(.5,.9,clamp(h*1.4,0.,1.)),1.,smoothstep(.06,.26+h*.3,length(P.xz-uO.xz)));}}
-if(uK==0){float m=smoothstep(uL+.012,uL-.012,P.y);c=mix(li(uA),li(uB),m);float a=mod(atan(P.z,P.x)-uY,${TAU.toFixed(5)})/${STEP.toFixed(5)};float k=1.;for(int i=0;i<3;i++){float s=a+float(i)*10.;if(s<${(N - .5).toFixed(1)}){float b=${(Y0 - HD / 2).toFixed(3)}+s*${RISE.toFixed(3)}-P.y;if(b>-.2)k=min(k,mix(.55,1.,smoothstep(0.,.75,b)));}}ao*=k;}
-if(uK==5)ao*=mix(.66,1.,smoothstep(1.,1.75,length(P.xz)));
-if(uK==0&&n.y<.9&&length(P.xz)<.985)ao*=.5;if(uK==1&&n.y<.9&&length(Lp.xz)<.668&&abs(Lp.y)<.1)ao*=.5;float ink=0.;if(uK==1&&Lp.y>.49&&n.y>.5){vec2 t=(P.xz-uC.xz)/${RD.toFixed(2)};t=(t-normalize(uC.xz)*.16)*vec2(.66,.36)+.5;if(t.x>0.&&t.x<1.&&t.y>0.&&t.y<1.)ink=texture2D(uTx,(uU+vec2(t.x,t.y))*vec2(.2,.25)).a;}
-if(uK==3){ink=texture2D(uTx,vec2(Lp.x,.5-Lp.y)).a;if(n.z<0.)n=-n;}
-c=mix(c,li(uI),ink);
-float df=max(0.,dot(n,l)),sky=n.y*.5+.5;vec3 h=normalize(l+v);float sp=pow(max(0.,dot(n,h)),48.)*(uK==2?.9:.28),fr=pow(1.-max(0.,dot(n,v)),4.);
-vec3 o=c*(mix(vec3(.4,.44,.54),vec3(.66,.69,.76),sky)+vec3(.5,.47,.4)*df)*ao+vec3(1.,.97,.9)*sp*ao+vec3(.5,.62,.8)*fr*.16*uG;
-gl_FragColor=vec4(pow(min(o,vec3(1.)),vec3(1./2.2)),1.);}`;
-/* a ring of points turned around the axis; neighbouring sides share their normal when the corner is soft */
-function lathe(pr, seg = 56) {
-  const V = [], m = pr.length, e = []; for (let i = 0; i < m - 1; i++) { const a = pr[i], b = pr[i + 1], x = b[1] - a[1], y = a[0] - b[0], l = Math.hypot(x, y) || 1; e.push([x / l, y / l]); }
-  const nr = (i, j) => { const o = e[j]; if (!o) return e[i]; if (o[0] * e[i][0] + o[1] * e[i][1] < .7) return e[i]; const x = o[0] + e[i][0], y = o[1] + e[i][1], l = Math.hypot(x, y); return [x / l, y / l]; };
-  for (let i = 0; i < m - 1; i++) { const a = pr[i], b = pr[i + 1], na = nr(i, i - 1), nb = nr(i, i + 1); for (let s = 0; s < seg; s++) { const A = s / seg * TAU, B = (s + 1) / seg * TAU, q = (p, n, t) => [p[0] * Math.cos(t), p[1], p[0] * Math.sin(t), n[0] * Math.cos(t), n[1], n[0] * Math.sin(t)]; V.push(...q(a, na, A), ...q(b, nb, A), ...q(b, nb, B), ...q(a, na, A), ...q(b, nb, B), ...q(a, na, B)); } }
-  return new Float32Array(V);
+const { S, PLAN } = OL, { sm, lerp, font, fit } = OL.gl, N = 20, ST = Math.PI / 5, RISE = .34, RD = .8, RP = 1.72, Y0 = .75, TOP = Y0 + N * RISE + .35, H = Math.PI / 2;
+let T, st = null, slot = null, ask = null, sel = 0, hov = -1, fl = false, wide = true, tour = -1, ball = 0, born = 0, clock = 0, level = -1, first = true; const A = {}, lift = Array(N).fill(0), mix = Array(N).fill(0), spin = Array(N).fill(0);
+const done = i => !!S.days[i + 1]?.done, at = i => [RP * Math.cos(i * ST), Y0 + i * RISE, RP * Math.sin(i * ST)], yaw = i => H - i * ST, count = () => PLAN.filter((_, i) => done(i)).length;
+function build() {
+  const s = st.s, add = (...a) => st.add(...a); st.sun.position.set(-9, 17, 11); st.sun.target.position.set(0, 3.5, 0);
+  A.ground = st.ground(17); A.base = [[5.2, .16, 0], [4.2, .2, .16], [3.3, .24, .36]].map(([r, h, y]) => add(st.platter(r, h, .06, 96), st.mat("#fff", { roughness: .55 }), [0, y, 0]));
+  A.core = add(new T.CylinderGeometry(.86, .86, 1, 64), st.mat("#ffc61a", { roughness: .16, metalness: .25, emissive: "#ff9d00", emissiveIntensity: .28 }), [0, .6, 0]); A.glass = add(new T.CylinderGeometry(1, 1, TOP - .6, 72, 1, true), new T.MeshPhysicalMaterial({ color: "#dcecff", transparent: true, opacity: .26, roughness: .04, metalness: 0, clearcoat: 1, side: T.DoubleSide, depthWrite: false }), [0, (TOP + .6) / 2, 0], s, 0);
+  A.ring = [0, 1, 2, 3, 4].map(k => add(st.platter(1.07, .17, .05, 72), st.mat("#f3f7fd", { roughness: .25, metalness: .15 }), [0, .6 + (TOP - .68) * k / 4, 0]));
+  const g = st.platter(RD, .24, .05, 56), rim = new T.TorusGeometry(RD - .02, .028, 10, 64); A.step = PLAN.map((_, i) => { const m = add(g, st.mat("#fff", { roughness: .3 }), at(i)); m.i = i; const t = m.t = st.label(160, 160, x => { x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "middle"; x.font = font(92); x.fillText(i + 1, 80, 88); }, 118); t.rotation.order = "YXZ"; t.rotation.x = -H; t.position.y = .246; m.add(t); const r = m.r = new T.Mesh(rim, st.mat("#b9c8dc", { metalness: .8, roughness: .25 })); r.rotation.x = H; r.position.y = .03; m.add(r); return m; });
+  A.ball = add(new T.SphereGeometry(.3, 48, 32), new T.MeshPhysicalMaterial({ color: "#1768ff", roughness: .12, clearcoat: 1, emissive: "#0a3fb0", emissiveIntensity: .35 }), [0, 0, 0], s, 1);
+  A.pole = add(new T.CylinderGeometry(.035, .045, 1.7, 14), st.mat("#8fa0b5", { metalness: .9, roughness: .25 }), [0, TOP + .85, 0]); A.knob = add(new T.SphereGeometry(.09, 20, 14), st.mat("#ffc61a", { metalness: .9, roughness: .2 }), [0, TOP + 1.72, 0]);
+  A.ft = st.tex(512, 300, () => { }); A.flag = add(new T.PlaneGeometry(1.75, 1.02, 22, 6), new T.MeshStandardMaterial({ map: A.ft, side: T.DoubleSide, roughness: .7 }), [0, TOP + 1.14, 0], s, 1); A.flag.geometry.translate(.875, 0, 0); A.fx = A.flag.geometry.attributes.position.array.slice();
+  /* small databases drift around the tower */
+  const q = st.platter(.2, .3, .03, 24); A.bits = new T.InstancedMesh(q, st.mat("#fff", { roughness: .25, metalness: .25 }), 44); A.bit = Array.from({ length: 44 }, (_, i) => { const h = (n => n - Math.floor(n))(Math.sin(i * 91.7) * 4375.5), k = (n => n - Math.floor(n))(Math.sin(i * 47.3) * 1375.5); A.bits.setColorAt(i, new T.Color(["#ffd84a", "#2f7bff", "#ffffff"][i % 3])); return { a: i * 2.4, r: 4.6 + h * 6.5, y: .8 + k * 9.5, v: .03 + h * .05, s: .6 + k * 1.1 }; }); s.add(A.bits);
+  const sp = new Float32Array(900); for (let i = 0; i < 300; i++) { const a = i * 2.399, y = (i * .618) % 1, r = 60; sp.set([Math.cos(a) * r * Math.sqrt(1 - y * y), y * r, Math.sin(a) * r * Math.sqrt(1 - y * y)], i * 3); } A.stars = new T.Points(new T.BufferGeometry().setAttribute("position", new T.BufferAttribute(sp, 3)), new T.PointsMaterial({ color: "#cfe0ff", size: 2, sizeAttenuation: false })); s.add(A.stars);
+  A.card = new T.Sprite(new T.SpriteMaterial({ map: A.ct = st.tex(720, 250, () => { }), transparent: true, toneMapped: false, depthTest: false })); A.card.scale.set(2.5, .868, 1); A.card.renderOrder = 9; s.add(A.card);
 }
-const arc = (x, y, r, a, b, n = 5) => Array.from({ length: n + 1 }, (_, i) => { const t = a + (b - a) * i / n; return [x + r * Math.cos(t), y + r * Math.sin(t)]; }), H = Math.PI / 2;
-const slab = (r, h, b, cuts = []) => [[0, 0], ...arc(r - b, b, b, -H, 0), ...cuts.flatMap(y => [[r, y - .022], [r - .035, y - .01], [r - .035, y + .01], [r, y + .022]]), ...arc(r - b, h - b, b, 0, H), [0, h]];
-const mul = (a, b) => { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
-const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255), ease = (a, b, k) => a + (b - a) * k;
-
-let box, cv, gl, pr, U = {}, B = {}, T1, T2, dead = false, slot = null, pick = null, raf = 0, last = 0, seen = true, flagText = "", sharp = 1, cost = 0, still = false;
-let yaw = 0, aim = 0, vel = 0, ball = 0, goal = 0, hov = -1, born = 0, clock = 0, level = 0, sel = 0, drag = null, first = true; const lift = Array(N).fill(0), mix = Array(N).fill(0), spin = Array(N).fill(0);
-const done = i => !!S.days[i + 1]?.done, face = i => Math.PI / 2 - i * STEP, dark = () => OL.isDark?.();
-function init() {
-  box = document.createElement("div"); box.className = "tbox"; box.innerHTML = `<canvas role="img"></canvas><p class="tcap"><b></b><span class="mute small">Drag to turn it. Press a step to open that day.</span></p>`; cv = box.firstChild;
-  gl = cv.getContext("webgl", { antialias: true, alpha: true, premultipliedAlpha: false }); if (!gl) { dead = true; return; }
-  const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
-  pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.bindAttribLocation(pr, 0, "p"); gl.bindAttribLocation(pr, 1, "n"); gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr)); gl.useProgram(pr);
-  for (let i = 0, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS); i < n; i++) { const u = gl.getActiveUniform(pr, i).name; U[u] = gl.getUniformLocation(pr, u); }
-  const buf = (k, d) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); B[k] = [b, d.length / 6]; };
-  buf("drum", lathe(slab(RD, HD, .05, [HD / 2]).map(([x, y]) => [x / RD, y / HD - .5]))); buf("col", lathe(slab(R0, TOP, .07, [1, 2, 3, 4].map(k => TOP * k / 5)), 96)); buf("base", lathe(slab(2.3, .2, .06), 96)); buf("ball", lathe(arc(0, 0, .24, -H, H, 18), 36)); buf("pole", lathe(slab(.035, 1.05, .02), 14));
-  const g = []; for (let i = 0; i < 18; i++) for (let j = 0; j < 4; j++) { const q = (a, b) => [a / 18, b / 4 - .5, 0, 0, 0, 1]; g.push(...q(i, j), ...q(i + 1, j), ...q(i + 1, j + 1), ...q(i, j), ...q(i + 1, j + 1), ...q(i, j + 1)); } buf("flag", new Float32Array(g));
-  buf("floor", new Float32Array([[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]].flatMap(([x, z]) => [x, 0, z, 0, 1, 0])));
-  T1 = gl.createTexture(); T2 = gl.createTexture(); gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-  numbers(); document.fonts?.load?.("800 90px Manrope").then(() => { numbers(); flagText = ""; wake(); }, () => { });
-  cv.addEventListener("webglcontextlost", e => { e.preventDefault(); dead = true; cancelAnimationFrame(raf); raf = 0; slot?.classList.add("none"); });
-  cv.addEventListener("pointerdown", e => { if (e.button) return; drag = { x: e.clientX, y: e.clientY, l: e.clientX, m: 0 }; vel = 0; cv.setPointerCapture(e.pointerId); wake(); });
-  cv.addEventListener("pointermove", e => { if (drag) { const d = e.clientX - drag.l; drag.l = e.clientX; drag.m = Math.max(drag.m, Math.hypot(e.clientX - drag.x, e.clientY - drag.y)); if (drag.m > 5) { yaw -= d * .011; aim = yaw; vel = -d * .011; } } else { const h = hit(e); if (h !== hov) { hov = h; cv.style.cursor = h < 0 ? "grab" : "pointer"; caption(); } } wake(); });
-  cv.addEventListener("pointerup", e => { const d = drag; drag = null; if (d && d.m <= 5) { const h = hit(e); if (h >= 0) pick?.(h); } if (!OL.moves()) vel = 0; wake(); }); cv.addEventListener("pointercancel", () => { drag = null; });
-  cv.addEventListener("pointerleave", () => { hov = -1; caption(); wake(); });
-  new IntersectionObserver(l => { seen = l[l.length - 1].isIntersecting; if (seen) wake(); }).observe(cv); document.addEventListener("visibilitychange", wake); addEventListener("resize", wake);
+function theme(D) { A.ground.material.color.set(D ? "#1b2940" : "#dfe9f7"); A.base.forEach((m, i) => m.material.color.set(D ? ["#26364d", "#2f425d", "#39506f"][i] : ["#eef3fb", "#f7faff", "#ffffff"][i])); A.stars.visible = D; A.glass.material.opacity = D ? .2 : .26; A.ring.forEach(r => r.material.color.set(D ? "#7f93ad" : "#f3f7fd")); card(); fl = false; }
+function card() { const i = hov >= 0 ? hov : tour >= 0 ? Math.round(tour) : sel, D = st.D; A.cardOf = i; A.ct.redo(x => { x.fillStyle = D ? "#f4f8ff" : "#101f36"; x.beginPath(); x.roundRect(8, 8, 704, 200, 44); x.fill(); x.beginPath(); x.moveTo(330, 206); x.lineTo(360, 242); x.lineTo(390, 206); x.fill(); x.fillStyle = D ? "#101f36" : "#fff"; x.textAlign = "center"; x.font = font(40, 600); x.fillStyle = done(i) ? D ? "#8a5f00" : "#ffd84a" : D ? "#3a5070" : "#bcd0ec"; x.fillText(`Day ${i + 1}${done(i) ? ", done" : ""}`, 360, 76); x.fillStyle = D ? "#101f36" : "#fff"; const t = PLAN[i].t.replace(/ \+ practice.*/, ""), m = t.length > 30 ? t.lastIndexOf(" ", Math.ceil(t.length / 2) + 4) : -1; if (m > 0) { const s = Math.min(fit(x, t.slice(0, m), 640, 46), fit(x, t.slice(m + 1), 640, 46)); x.font = font(s); x.fillText(t.slice(0, m), 360, 128); x.fillText(t.slice(m + 1), 360, 180); } else { fit(x, t, 640, 54); x.fillText(t, 360, 150); } }); }
+function flag() { const [y, m, d] = S.exam.split("-").map(Number), t = new Date(y, m - 1, d).toLocaleDateString("en-GB", { day: "numeric", month: "short" }); if (t === fl) return; fl = t; A.ft.redo((x, w, h) => { x.fillStyle = "#1768dc"; x.fillRect(0, 0, w, h); x.fillStyle = "#fff"; x.textAlign = "center"; x.font = font(66, 600); x.fillText("Exam", 256, 108); x.font = font(118); x.fillText(t, 256, 226); }); }
+/* cameras: the whole tower, or close to one step */
+const side = () => st.full || st.w < 860 ? 0 : .2, all = () => ({ dist: 25.5 * Math.max(1, 1.02 / Math.max(.3, st.w / st.h * (side() ? .62 : 1))), x: 0, y: 4.35, z: 0, pitch: .3, ox: side() });
+function view(now) { st.speed = 3.2; if (wide) st.go({ ...all(), yaw: yaw(sel) - .35 }, now); else { const p = at(sel); st.go({ dist: 8.6, x: p[0] * .8, y: p[1] + .55, z: p[2] * .8, pitch: .38, yaw: yaw(sel) - .3, ox: side() }, now); } text(); }
+function text() { const b = st.box.querySelector("[data-w=near]"); b.textContent = wide ? `Go to day ${sel + 1}` : "Whole tower"; st.box.querySelector("[data-w=tour]").textContent = tour >= 0 ? "Stop" : "Fly up the tower"; const n = count(); st.cv.setAttribute("aria-label", `A tower with 20 steps, one for each study day. ${n} of 20 are done, and day ${sel + 1} is open. The same days are in the list below.`); }
+function tick(dt, live) {
+  if (live) { clock += dt; born += dt; } else born = 99; const k = live ? 1 - Math.exp(-dt * 8) : 1, n = count(); let busy = born < 3; flag();
+  if (tour >= 0) { tour += dt * .95; if (tour >= N - .5) { tour = -1; wide = true; view(); } else { const a = tour * ST, y = Y0 + tour * RISE; st.speed = 3; st.g.yaw = H - a - .45; Object.assign(st.g, { dist: 7.4, x: Math.cos(a) * 1.3, y: y + .5, z: Math.sin(a) * 1.3, pitch: .34 + Math.sin(tour * .6) * .12, ox: 0 }); const i = Math.min(N - 1, Math.round(tour)); if (A.cardOf !== i) card(); } busy = true; }
+  const goal = tour >= 0 ? Math.min(N - 1, tour) : sel; if (ball !== goal) { const d = goal - ball, v = Math.max(3.2, Math.abs(d) * 2.4) * dt; ball = live ? ball + Math.sign(d) * Math.min(v, Math.abs(d)) : goal; busy = true; }
+  const col = new T.Color(), todo = st.D ? "#8ea3c0" : "#ffffff"; for (let i = 0; i < N; i++) {
+    const m = A.step[i], M = done(i) ? 1 : 0, L = i === hov ? .16 : 0; if (Math.abs(lift[i] - L) > .002 || Math.abs(mix[i] - M) > .002 || spin[i] > .003) busy = true; lift[i] = lerp(lift[i], L, k); mix[i] = lerp(mix[i], M, k * .7); spin[i] = live ? lerp(spin[i], 0, k * .36) : 0;
+    const q = sm((born - .25 - i * .055) * 1.9), p = at(i); m.visible = q > 0; m.position.set(p[0] * lerp(2.6, 1, q), p[1] + lift[i] + (1 - q) * 6 + Math.sin(Math.min(Math.PI, spin[i])) * .9 - (Math.round(ball) === i && ball !== goal ? .05 : 0), p[2] * lerp(2.6, 1, q)); m.rotation.set(spin[i] + (1 - q) * 3, 0, 0); m.t.rotation.y = st.c.yaw; m.material.color.copy(col.set(todo).lerp(new T.Color("#ffc821"), mix[i])); m.material.metalness = mix[i] * .2; m.material.emissive.set("#ffae00"); m.material.emissiveIntensity = mix[i] * .2; m.material.roughness = .3 - mix[i] * .08; m.t.material.color.set("#101f36"); m.r.material.color.set(i === sel ? "#1768ff" : "#b9c8dc"); m.r.scale.setScalar(i === sel ? 1.06 : 1);
+  }
+  const want = n / N; if (level < 0) level = 0; if (Math.abs(level - want) > .002) { if (born > 1.2) level = lerp(level, want, k * .3); busy = true; } const hh = Math.max(.001, (TOP - .6) * level); A.core.scale.y = hh; A.core.position.y = .6 + hh / 2; A.core.visible = level > .004;
+  const f = Math.floor(ball), r = ball - f, a = ball * ST, mv = ball !== goal, bn = live && !mv ? Math.abs(Math.sin(clock * 3)) : 0, sq = live && !mv ? 1 - .22 * Math.max(0, 1 - bn * 5) : 1, drop = Math.max(0, 1 - Math.max(0, born - 1.5) * 1.8); A.ball.visible = born > 1.45; A.ball.scale.set(1 + (1 - sq) * .5, sq, 1 + (1 - sq) * .5); A.ball.position.set(RP * 1.12 * Math.cos(a), lerp(at(f)[1] + lift[f], at(Math.min(N - 1, f + 1))[1], r) + .24 + .3 * sq + (mv ? Math.sin(r * Math.PI) * .75 : bn * .3) + drop * drop * 6, RP * 1.12 * Math.sin(a)); A.ball.rotation.x += mv ? dt * 9 : 0;
+  const M4 = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(); A.bit.forEach((b, i) => { const t = b.a + clock * b.v, z = sm((born - .8) * .8); E.set(clock * b.v * 9 + i, i, clock * b.v * 6); const V = new T.Vector3(Math.cos(t) * b.r, b.y + Math.sin(clock * .6 + i) * .25, Math.sin(t) * b.r), nx = st.c.ox > .05 ? V.clone().project(st.cam).x : 1; /* keep the text on the left free */ M4.compose(V, Q.setFromEuler(E), new T.Vector3().setScalar(b.s * z * sm((nx + .12) * 5) + .0001)); A.bits.setMatrixAt(i, M4); }); A.bits.instanceMatrix.needsUpdate = true;
+  A.flag.rotation.y = st.c.yaw; const P = A.flag.geometry.attributes.position; for (let i = 0; i < P.count; i++) { const x = A.fx[i * 3]; P.array[i * 3 + 2] = Math.sin(x * 3.4 - clock * 5) * .13 * x; } P.needsUpdate = true;
+  const ci = hov >= 0 ? hov : tour >= 0 ? Math.min(N - 1, Math.round(tour)) : sel; if (A.cardOf !== ci) card(); const cp = at(ci), cs = born > 2 && (!wide || hov >= 0 || tour >= 0) ? 1 : 0; A.cs = lerp(A.cs || 0, cs, k); if (Math.abs(A.cs - cs) > .01) busy = true; A.card.visible = A.cs > .02; const far = st.c.dist / 8.6; A.card.scale.set(2.5 * far * A.cs, .868 * far * A.cs, 1); A.card.position.set(cp[0] * 1.15, cp[1] + 1.15 + .55 * far, cp[2] * 1.15); return busy;
 }
-function tex(t, c) { gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); const x = gl.getExtension("EXT_texture_filter_anisotropic"); if (x) gl.texParameterf(gl.TEXTURE_2D, x.TEXTURE_MAX_ANISOTROPY_EXT, 8); }
-const pen = (w, h, f) => { const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d"); x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "middle"; x.font = f; return [c, x]; };
-function numbers() { const [c, x] = pen(1024, 1024, "800 132px Manrope, sans-serif"); for (let i = 0; i < N; i++) x.fillText(i + 1, (i % 5 + .5) * 204.8, (Math.floor(i / 5) + .54) * 256); tex(T1, c); }
-function flag() { const [y, m, d] = S.exam.split("-").map(Number), t = new Date(y, m - 1, d).toLocaleDateString("en-GB", { day: "numeric", month: "short" }); if (t === flagText) return; flagText = t; const [c, x] = pen(512, 256, "800 96px Manrope, sans-serif"); x.font = "700 62px Manrope, sans-serif"; x.fillText("Exam", 256, 74); x.font = "800 104px Manrope, sans-serif"; x.fillText(t, 256, 168); tex(T2, c); }
-/* camera: looks slightly down on the whole tower */
-let cam = null; function view() {
-  const a = cv.clientWidth / cv.clientHeight, pit = .47, fov = .46, hh = 3.72, D = Math.max(hh / Math.tan(fov / 2), 2.62 / Math.tan(fov / 2) / a), mid = 2.56, E = [0, mid + D * Math.sin(pit), D * Math.cos(pit)], f = 1 / Math.tan(fov / 2), n = 1, z = 60, s = Math.sin(pit), c = Math.cos(pit);
-  cam = { a, E, f, s, c }; const V = new Float32Array([1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, -(c * E[1] - s * E[2]), -(s * E[1] + c * E[2]), 1]), Pm = new Float32Array([f / a, 0, 0, 0, 0, f, 0, 0, 0, 0, (z + n) / (n - z), -1, 0, 0, 2 * z * n / (n - z), 0]); return mul(Pm, V);
+function make() {
+  T = OL.gl.T; st = new OL.gl.Stage({ cls: "world", fov: 30, span: 15, idle: true, range: [4, 60], low: -.05, cam: { yaw: -3.2, pitch: 1.25, dist: 62, y: 4 }, theme, tick, targets: () => A.step, hit: l => l.length ? { i: l[0].object.i } : null, hover: h => { hov = h ? h.i : -1; }, press: h => { wide = false; tour = -1; if (h.i === sel) view(); else ask?.(h.i); }, touch: () => { if (tour >= 0) { tour = -1; view(); } }, size: () => { if (tour < 0) view(born > 3 && !st.live); }, fill: () => view() }); build(); st.box.insertAdjacentHTML("beforeend", `<div class="wbtn"><button type="button" class="btn" data-w="near"></button><button type="button" class="btn" data-w="tour"></button></div>`);
+  st.box.querySelectorAll("[data-w]").forEach(b => b.onclick = () => { if (b.dataset.w === "tour") { if (tour < 0 && st.live) { tour = 0; wide = false; text(); st.wake(); return; } tour = -1; wide = true; } else { tour = -1; wide = !wide; } view(); });
 }
-const pos = i => { const a = i * STEP + yaw; return [RP * Math.cos(a), Y0 + i * RISE, RP * Math.sin(a)]; };
-function hit(e) {
-  if (!cam) return -1; const r = cv.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width * 2 - 1) * cam.a / cam.f, y = (1 - (e.clientY - r.top) / r.height * 2) / cam.f, { c, s, E } = cam, d = [x, c * y - s, -s * y - c]; let best = -1, bt = 1e9;
-  const tube = (cx, cz, R, lo, hi) => { let t = 1e9; const k = (hi - E[1]) / d[1]; if (k > 0 && Math.hypot(E[0] + d[0] * k - cx, E[2] + d[2] * k - cz) < R) t = k; const ox = E[0] - cx, oz = E[2] - cz, A = d[0] ** 2 + d[2] ** 2, b = ox * d[0] + oz * d[2], q = b * b - A * (ox * ox + oz * oz - R * R); if (q > 0) { const u = (-b - Math.sqrt(q)) / A, h = E[1] + d[1] * u; if (u > 0 && h > lo && h < hi) t = Math.min(t, u); } return t; };
-  for (let i = 0; i < N; i++) { const p = pos(i), t = tube(p[0], p[2], RD * 1.05, p[1] - HD / 2, p[1] + HD / 2 + lift[i]); if (t < bt) { bt = t; best = i; } } return tube(0, 0, R0, 0, TOP) < bt ? -1 : best;
-}
-function caption() { const i = hov >= 0 ? hov : sel; box.querySelector(".tcap b").textContent = `Day ${i + 1}: ${PLAN[i].t}`; const n = PLAN.filter((_, k) => done(k)).length; cv.setAttribute("aria-label", `A tower with 20 steps, one for each study day. ${n} of 20 are done. The same days are in the list below.`); }
-function draw(t) {
-  const live = OL.moves() && !still, gapMs = t - last, dt = Math.min(.05, (t - last) / 1000 || .016); last = t; clock += live ? dt : 0; raf = 0; if (!slot?.isConnected || !seen || document.hidden || !cv.clientWidth || dead) return;
-  const k = live ? 1 - Math.exp(-dt * 9) : 1, near = (a, b) => Math.abs(a - b) < .002; let busy = !!drag;
-  if (!drag) { if (Math.abs(vel) > .0005 && live) { yaw += vel * dt * 60; vel *= Math.exp(-dt * 3.2); aim = yaw; busy = true; } else if (!near(yaw, aim)) { yaw = ease(yaw, aim, live ? 1 - Math.exp(-dt * 5) : 1); busy = true; } }
-  if (ball !== goal) { const far = Math.abs(goal - ball), v = Math.max(3.4, far * 2.6) * dt, was = ball; ball = live ? ball + Math.sign(goal - ball) * Math.min(v, far) : goal; if (live && Math.sign(Math.round(was) - was) !== Math.sign(Math.round(was) - ball)) lift[Math.round(was)] -= .05; busy = true; }
-  let n = 0; for (let i = 0; i < N; i++) { const L = i === hov ? .11 : 0, M = done(i) ? 1 : 0; n += M; if (!near(lift[i], L) || !near(mix[i], M) || spin[i] > .002) busy = true; lift[i] = ease(lift[i], L, k); mix[i] = ease(mix[i], M, k * .8); spin[i] = live ? ease(spin[i], 0, k * .42) : 0; }
-  const want = n ? Y0 - .05 + (TOP - Y0 + .05) * n / N : -.1; if (!near(level, want)) { level = ease(level, want, k * .5); busy = true; } if (live) born += dt; else born = 9;
-  /* slow computer: draw fewer pixels first, and if that isn't enough, move only after a press */
-  if (live && (busy || born < 2) && born > .3 && gapMs < 400) { cost = cost ? cost * .9 + gapMs * .1 : 17; if (cost > 48) { if (sharp > .5) { sharp -= .25; cost = 17; } else if (cost > 75) { still = true; yaw = aim; } } }
-  const d = Math.min(2, devicePixelRatio || 1) * sharp, w = Math.round(cv.clientWidth * d), h = Math.round(cv.clientHeight * d); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  flag(); const D = dark(), M = view(), u3 = (k, v) => gl.uniform3f(U[k], v[0], v[1], v[2]), u1 = (k, v) => gl.uniform1f(U[k], v), YEL = rgb("#ffd84a"), TODO = rgb(D ? "#5d6e84" : "#ffffff"), INK = rgb("#101418");
-  gl.uniformMatrix4fv(U.uM, false, M); u3("uE", cam.E); u1("uY", yaw); u1("uT", clock); u1("uG", D ? .5 : 1); u1("uF", 0); u1("uX", 0); u1("uL", 0); u1("uSh", D ? .75 : .34); gl.uniform1i(U.uTx, 0);
-  const put = (kind, name, C, A, s = [1, 1, 1]) => { gl.uniform1i(U.uK, kind); u3("uC", C); u3("uS", s); u3("uA", A); const [b, c] = B[name]; gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12); gl.drawArrays(gl.TRIANGLES, 0, c); };
-  gl.depthMask(false); put(4, "floor", [.12, -.02, .05], INK, [3.1, 1, 3.1]); gl.depthMask(true);
-  /* the ball sits on, or hops between, two steps */
-  const f0 = Math.floor(ball), fr = ball - f0, p0 = pos(f0), p1 = pos(Math.min(N - 1, f0 + 1)), A = ball * STEP + yaw, moving = ball !== goal, rest = live && !moving ? Math.abs(Math.sin(clock * 3.1)) : 0, sq = live && !moving ? 1 - .2 * Math.max(0, 1 - rest * 5) : 1, drop = Math.max(0, 1 - Math.max(0, born - 1.15) * 2.6);
-  const by = ease(p0[1] + lift[f0], p1[1], fr) + HD / 2 + .24 * sq + (moving ? Math.sin(fr * Math.PI) * .42 : rest * .2) + drop * drop * 3, bp = [RP * Math.cos(A), by, RP * Math.sin(A)]; u3("uO", [bp[0], by - .24 * sq, bp[2]]);
-  put(5, "base", [0, 0, 0], rgb(D ? "#39485a" : "#d3dfef")); u3("uB", YEL); u1("uL", level); put(0, "col", [0, .1, 0], rgb(D ? "#52637a" : "#f4f8ff")); u1("uL", 1);
-  gl.bindTexture(gl.TEXTURE_2D, T1); for (let i = 0; i < N; i++) { const q = Math.max(0, Math.min(1, (born - i * .035) * 2.4)), up = (1 - q) ** 3 * 2.2, p = pos(i), x = pos(i + 1); if (q <= 0) continue; u1("uL", i < N - 1 ? 1 : 0); u1("uX", mix[i]); u1("uF", spin[i]); u3("uN", x); u3("uI", D && mix[i] < .5 ? [1, 1, 1] : INK); gl.uniform2f(U.uU, i % 5, Math.floor(i / 5)); put(1, "drum", [p[0], p[1] + lift[i] + up + Math.sin(Math.min(Math.PI, spin[i])) * .5, p[2]], TODO, [RD, HD, RD]); }
-  u1("uX", 0); u1("uF", 0); u1("uL", 0); if (born > 1.1) put(2, "ball", bp, rgb("#1768dc"), [2 - sq > 1 ? 1 + (1 - sq) * .5 : 1, sq, 2 - sq > 1 ? 1 + (1 - sq) * .5 : 1]);
-  put(6, "pole", [0, TOP + .08, 0], rgb(D ? "#c6d2df" : "#56616d")); gl.bindTexture(gl.TEXTURE_2D, T2); u3("uI", [1, 1, 1]); put(3, "flag", [.03, TOP + .85, 0], rgb("#1768dc"), [1.15, .56, 1]);
-  if (live || busy || born < 2) raf = requestAnimationFrame(live && !busy && born > 2 ? () => { raf = requestAnimationFrame(draw); } : draw);
-}
-function wake() { if (!raf && slot && !dead) raf = requestAnimationFrame(t => { if (t - last > 100) last = t - 16; draw(t); }); }
 OL.tower = {
-  wake, mount(x, go) { if (dead) { x.classList.add("none"); return; } if (!gl) try { init(); } catch (e) { dead = true; console.warn(e); } if (dead) { x.classList.add("none"); return; } slot = x; pick = go; x.append(box); wake(); },
-  /* s: the open day. A day that was just finished turns over once */
-  show(s) { if (!gl || dead) return; sel = s; const t = face(s); aim = yaw + Math.atan2(Math.sin(t - yaw), Math.cos(t - yaw)); vel = 0; if (first) { first = false; yaw = aim - (OL.moves() ? 1.1 : 0); ball = s; for (let i = 0; i < N; i++) mix[i] = done(i) ? 1 : 0; } goal = s; caption(); wake(); },
-  finish(i) { if (OL.moves()) spin[i] = Math.PI * 2; caption(); wake(); }
+  wake: () => st?.wake(), get stage() { return st; },
+  mount(x, go) {
+    slot = x; ask = go; if (OL.gl.off) return x.classList.add("none");
+    OL.gl.load().then(t => { if (!slot.isConnected) return; if (!t) return slot.classList.add("none"); try { if (!st) make(); } catch (e) { console.warn(e); return slot.classList.add("none"); } if (st.lost) return slot.classList.add("none"); if (st.box.parentNode !== slot) st.mount(slot); slot.classList.add("on"); if (first) { first = false; ball = sel; for (let i = 0; i < N; i++) mix[i] = done(i) ? 1 : 0; } view(); });
+  },
+  show(s) { sel = s; if (!st) return; tour = -1; view(); card(); },
+  finish(i) { if (!st) return; if (OL.moves()) spin[i] = Math.PI * 4; card(); text(); st.wake(); }
 };
 }

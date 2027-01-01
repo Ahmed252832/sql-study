@@ -19,7 +19,7 @@ function detail() {
 const days = () => PLAN.map((d, i) => `<button type="button" class="day${st(i).done ? " done" : ""}${i === sel ? " sel" : ""}${i === dayNow() ? " now" : ""}" data-go="${i}"><small>Day ${i + 1}, ${esc(fmt(dateOf(i)))}</small><strong>${esc(d.t)}</strong>${st(i).done ? `<small class="ok">Done${st(i).score != null ? `, ${Number(st(i).score)}%` : ""}</small>` : ""}</button>`).join("");
 function plan() {
   if (sel === null) sel = dayNow();
-  $("v-plan").innerHTML = `<div class="top3"><div><h1>Your 20-day plan</h1><p class="mute">Oracle AI Database SQL Associate, ${HRS} hours a day. <a href="#settings">Change the dates</a></p><div id="stats">${stats()}</div></div><div class="tower" id="tower"></div></div><div class="today" id="detail">${detail()}</div><h2>All 20 days</h2><div class="days" id="days">${days()}</div>`; OL.tower?.mount($("tower"), i => { open(i); $("detail").scrollIntoView({ block: "nearest", behavior: OL.moves() ? "smooth" : "auto" }); }); OL.tower?.show(sel);
+  $("v-plan").innerHTML = `<div class="hero3" id="tower"><div class="hud"><h1>Your 20-day plan</h1><p class="mute">Oracle AI Database SQL Associate, ${HRS} hours a day. <a href="#settings">Change the dates</a></p><div id="stats">${stats()}</div></div></div><div class="today" id="detail">${detail()}</div><h2>All 20 days</h2><div class="days" id="days">${days()}</div>`; OL.tower?.mount($("tower"), open); OL.tower?.show(sel);
 }
 const open = i => { sel = i; $("detail").innerHTML = detail(); $("days").innerHTML = days(); OL.tower?.show(i); OL.swing($("detail")); };
 OL.redrawPlan = () => { const a = document.activeElement; if (a?.id === "note") return; plan(); }; OL.openDay = i => { sel = i; location.hash === "#plan" ? plan() : location.hash = "#plan"; setTimeout(() => $("detail").scrollIntoView({ block: "start" }), 60); };
@@ -52,7 +52,11 @@ function route() {
   const k = V[location.hash.slice(1)] ? location.hash.slice(1) : "plan"; Object.keys(V).forEach(x => { $("v-" + x).hidden = x !== k; });
   document.querySelectorAll("nav a").forEach(a => { const on = a.hash === "#" + k; a.classList.toggle("on", on); on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); }); if (k !== "tests") tests.stop(); more(false); $("more").classList.toggle("on", !!document.querySelector("nav a.on.x")); V[k]();
 }
-let prev = location.hash; addEventListener("hashchange", () => { if (prev !== location.hash) scrollTo(0, 0); prev = location.hash; route(); });
+let prev = location.hash, viaMenu = 0; $("nav").addEventListener("click", e => { if (e.target.closest("a")) viaMenu = performance.now(); });
+addEventListener("hashchange", () => {
+  const ord = Object.keys(V), menu = [...document.querySelectorAll("nav a")].map(a => a.hash), back = menu.indexOf(location.hash) < menu.indexOf(prev || "#plan"), go = () => { if (prev !== location.hash) scrollTo(0, 0); prev = location.hash; route(); }, root = document.documentElement;
+  if (document.startViewTransition && OL.moves() && performance.now() - viaMenu < 800 && ord.length) { viaMenu = 0; root.classList.add("cube"); root.classList.toggle("back", back); document.startViewTransition(go).finished.finally(() => root.classList.remove("cube", "back")); } else { const was = prev; go(); if (was !== location.hash) OL.turn(document.querySelector("main > section:not([hidden])"), back ? -1 : 1); }
+});
 route();
 
 }
