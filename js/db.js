@@ -28,7 +28,11 @@ class DB {
   snap() { return [...this.T.values()].map(t => [t, t.rows]); }
   restore(s) { s.forEach(([t, r]) => { t.rows = r; }); }
   tick(n = 1) { this.ops += n; if (this.ops > 5e6) throw new Lab("This query does too much work for the lab. Check for a missing join condition, which makes a Cartesian product."); }
-  step(c, n, cols, rows, x) { const v = cols.map((k, i) => k.hid || k.inv ? -1 : i).filter(i => i >= 0); this.tr.steps.push({ c, n, cols: v.map(i => cols[i]), rows: rows.slice(0, 50).map(r => v.map(i => r[i])), ...x }); }
+  step(c, n, cols, rows, x) { const v = cols.map((k, i) => k.hid || k.inv ? -1 : i).filter(i => i >= 0); this.tr.steps.push({ c, n, cols: v.map(i => cols[i]), rows: rows.slice(0, 50).map(r => v.map(i => r[i])), ...x }); this.tr.ref = rows; }
+  /* for the 3D view: the rows of a source table, and the position of each row in an earlier list */
+  plain(R) { const v = R.cols.map((k, i) => k.hid || k.inv ? -1 : i).filter(i => i >= 0); return { name: [...new Set(v.map(i => R.cols[i].t).filter(Boolean))].join(" + "), cols: v.map(i => R.cols[i]), n: R.rows.length, rows: R.rows.slice(0, 50).map(r => v.map(i => r[i])) }; }
+  was(now, old) { const m = new Map(old.map((r, i) => [r, i])); return now.slice(0, 50).map(r => m.has(r) ? [m.get(r)] : []); }
+  both(rows, L, R, off, nl, nr) { const ix = l => { const m = new Map(); l.forEach((r, i) => { const k = rkey(r); if (!m.has(k)) m.set(k, i); }); return m; }, a = ix(L.rows), b = ix(R.rows); return rows.slice(0, 50).map(r => [a.get(rkey(r.slice(off, off + nl))) ?? -1, nr ? b.get(rkey(r.slice(off + nl, off + nl + nr))) ?? -1 : -1]); }
   note(m) { if (!this.notes.includes(m)) this.notes.push(m); }
   real(n) { return !this.T.has(n) && !this.V.has(n) && this.Y.has(n) ? this.Y.get(n).t : n; }
   noTab(n, p) { ora(942, `table or view "HR"."${n}" does not exist`, p); }
@@ -114,7 +118,7 @@ class DB {
     let on; if (f.on) { const s = { rel: new Rel(cols, null), parent: sc }; this.bind(f.on, s, "ON"); this.bool(f.on); on = (l, r) => { s.row = l.concat(r); return this.ev(f.on, s) === true; }; }
     return this.jstep(f, sc, L, R, new Rel(cols, this.join(L, R, f.ty, on)));
   }
-  jstep(f, sc, L, R, rel) { if (this.tr && this.tr.sc === sc) this.step((f.nat ? "NATURAL " : "") + (f.ap ? f.ap : f.ty === "INNER" ? "JOIN" : f.ty === "CROSS" ? "CROSS JOIN" : f.ty + " OUTER JOIN"), rel.rows.length, rel.cols, rel.rows, { l: L.rows.length, r: R.rows.length }); return rel; }
+  jstep(f, sc, L, R, rel) { if (this.tr && this.tr.sc === sc) this.step((f.nat ? "NATURAL " : "") + (f.ap ? f.ap : f.ty === "INNER" ? "JOIN" : f.ty === "CROSS" ? "CROSS JOIN" : f.ty + " OUTER JOIN"), rel.rows.length, rel.cols, rel.rows, { l: L.rows.length, r: R.rows.length, link: this.tr.ref === L.rows, L: this.plain(L), R: R.cols ? this.plain(R) : null, j: this.both(rel.rows, L, R, R.cols ? rel.cols.length - L.cols.length - R.cols.length : 0, L.cols.length, R.cols?.length) }); return rel; }
 
   /* ---------- binding ---------- */
   res(e, sc) {
@@ -257,10 +261,10 @@ class DB {
       r = q.b.k === "set" ? this.setop(q.b, sc) : this.query(q.b, sc);
       if (q.o) {
         const ix = q.o.map(({ e }) => { let i = e.k === "lit" ? e.v - 1 : e.k === "col" ? r.cols.findIndex(c => c.n === e.n) : -1; if (e.k === "col" && i < 0) ora(904, `"${e.n}": invalid identifier. With set operators, ORDER BY sees only the first query's column names or aliases, or a position`, e.p); if (!(i >= 0 && i < r.cols.length)) ora(1785, "ORDER BY item must be the number of a SELECT-list expression", e.p); return i; });
-        r.rows = [...r.rows].sort((a, b) => ordcmp(ix.map(i => a[i]), ix.map(i => b[i]), q.o)); r.ks = r.rows.map(x => ix.map(i => x[i])); if (this.tr && this.tr.q === q) this.step("ORDER BY", r.rows.length, r.cols, r.rows);
+        const old = r.rows; r.rows = [...r.rows].sort((a, b) => ordcmp(ix.map(i => a[i]), ix.map(i => b[i]), q.o)); r.ks = r.rows.map(x => ix.map(i => x[i])); if (this.tr && this.tr.q === q) this.step("ORDER BY", r.rows.length, r.cols, r.rows, { p: this.was(r.rows, old) });
       }
     }
-    if (q.off || q.f) { const lit = e => N(this.ev(e, sc)) || 0, a = q.off ? Math.max(0, lit(q.off)) : 0; let n = q.f ? Math.max(0, lit(q.f)) : Infinity; if (q.pct) n = Math.ceil(r.rows.length * n / 100); let z = a + n; if (q.ties && r.ks && n) while (z < r.rows.length && rkey(r.ks[z]) === rkey(r.ks[z - 1])) z++; const was = r.rows.length; r.rows = r.rows.slice(a, z); if (r.ks) r.ks = r.ks.slice(a, z); if (this.tr && this.tr.q === q) this.step(q.f ? q.off ? "OFFSET and FETCH" : "FETCH" : "OFFSET", r.rows.length, r.cols, r.rows, { was }); }
+    if (q.off || q.f) { const lit = e => N(this.ev(e, sc)) || 0, a = q.off ? Math.max(0, lit(q.off)) : 0; let n = q.f ? Math.max(0, lit(q.f)) : Infinity; if (q.pct) n = Math.ceil(r.rows.length * n / 100); let z = a + n; if (q.ties && r.ks && n) while (z < r.rows.length && rkey(r.ks[z]) === rkey(r.ks[z - 1])) z++; const was = r.rows.length; r.rows = r.rows.slice(a, z); if (r.ks) r.ks = r.ks.slice(a, z); if (this.tr && this.tr.q === q) this.step(q.f ? q.off ? "OFFSET and FETCH" : "FETCH" : "OFFSET", r.rows.length, r.cols, r.rows, { was, p: r.rows.slice(0, 50).map((_, i) => [a + i]) }); }
     r.ordered = !!q.o; q.ty0 = r.cols[0].ty; return r;
   }
   recur(w, sc) {
@@ -301,7 +305,7 @@ class DB {
     L.cols.forEach((c, i) => { const a = c.ty, d = R.cols[i].ty; if (a && d && a !== d && !(dt(a) && dt(d))) ora(1790, `expression must have same datatype as corresponding expression (column ${i + 1}: ${TN[a]} and ${TN[d]})`, b.p); });
     let rows; if (b.op === "UNION") rows = b.all ? L.rows.concat(R.rows) : uniqRows(L.rows.concat(R.rows));
     else { const m = new Map(); R.rows.forEach(r => m.set(rkey(r), (m.get(rkey(r)) || 0) + 1)); const I = b.op === "INTERSECT"; rows = b.all ? L.rows.filter(r => { const c = m.get(rkey(r)) || 0; if (c) m.set(rkey(r), c - 1); return I ? c : !c; }) : uniqRows(L.rows.filter(r => m.has(rkey(r)) === I)); }
-    if (this.tr && this.tr.set.includes(b)) this.step(b.op + (b.all ? " ALL" : ""), rows.length, L.cols, rows, { l: L.rows.length, r: R.rows.length });
+    if (this.tr && this.tr.set.includes(b)) this.step(b.op + (b.all ? " ALL" : ""), rows.length, L.cols, rows, { l: L.rows.length, r: R.rows.length, link: this.tr.ref === L.rows, L: this.plain(L), R: this.plain(R), j: this.both(rows, L, R, 0, L.cols.length, 0).map((x, i) => [x[0], new Map(R.rows.map((r, k) => [rkey(r), k])).get(rkey(rows[i])) ?? -1]), set: 1 });
     return { cols: L.cols.map((c, i) => ({ n: c.n, ty: c.ty || R.cols[i].ty })), rows };
   }
   tables(s, sc) { // FROM list, with old-style (+) joins pulled out of WHERE
@@ -328,8 +332,8 @@ class DB {
     if (s.h) { this.bind(s.h, sc, "HAVING", al); this.bool(s.h); }
     const O = ord && ord.map(({ e }) => { if (e.k === "lit" && typeof e.v === "number") { if (e.v < 1 || e.v > items.length || e.v % 1) ora(1785, "ORDER BY item must be the number of a SELECT-list expression", e.p); return { ix: e.v - 1 }; } if (e.k === "col" && !e.tb) { const i = items.findIndex(x => x.a === e.n && !x.st); if (i >= 0) return { ix: i }; } this.bind(e, sc, "ORDER BY", al); this.ty(e); return { e }; });
     const cols = items.map(i => ({ n: i.a || (i.e.k === "col" ? i.e.n : i.src.replace(/\s+/g, "").toUpperCase()), ty: this.ty(i.e) }));
-    let rows = rel.rows; if (wh) { let rn = 0; rows = rows.filter(r => { this.tick(); sc.row = r; sc.rn = rn + 1; const k = this.ev(wh, sc) === true; if (k) rn++; return k; }); if (TR) this.step("WHERE", rows.length, rel.cols, rows, { was: rel.rows.length }); }
-    const wins = []; [...ex, ...(O || []).filter(o => o.e).map(o => o.e)].forEach(e => walk(e, x => { if (x.k === "win" && !wins.includes(x)) wins.push(x); })); const ctx = [], put = c => wins.length ? ctx.push(c) : emit(c), flush = () => { if (!wins.length) return; this.windows(wins, ctx); if (TR) this.step("ANALYTIC", ctx.length, rel.cols, ctx.map(c => c.row).filter(Boolean), { w: wins.length }); ctx.forEach(emit); };
+    let rows = rel.rows; if (wh) { let rn = 0; rows = rows.filter(r => { this.tick(); sc.row = r; sc.rn = rn + 1; const k = this.ev(wh, sc) === true; if (k) rn++; return k; }); if (TR) this.step("WHERE", rows.length, rel.cols, rows, { was: rel.rows.length, p: this.was(rows, rel.rows) }); }
+    const wins = []; [...ex, ...(O || []).filter(o => o.e).map(o => o.e)].forEach(e => walk(e, x => { if (x.k === "win" && !wins.includes(x)) wins.push(x); })); const ctx = [], put = c => wins.length ? ctx.push(c) : emit(c), flush = () => { if (!wins.length) return; this.windows(wins, ctx); if (TR) this.step("ANALYTIC", ctx.length, rel.cols, ctx.map(c => c.row).filter(Boolean), { w: wins.length, p: ctx.slice(0, 50).map((_, i) => [i]) }); ctx.forEach(emit); };
     let out = [], ks = []; const emit = c => { c.seqs = {}; const r = ex.map(e => this.ev(e, c)); out.push(r); if (O) ks.push(O.map(o => "ix" in o ? r[o.ix] : this.ev(o.e, c))); };
     const oe = (O || []).filter(o => o.e).map(o => o.e);
     if (s.g || s.h || [...ex, ...oe].some(hasAgg)) {
@@ -342,12 +346,12 @@ class DB {
         gs = s.gs.flatMap(ix => part(ix).map(g => { g = [...g]; g.off = new Set(s.g.map(ekey).filter((_, i) => !ix.includes(i))); return g; })); if (!ord) { const nl = s.g.map(() => ({ d: false, nf: false })), kv = new Map(gs.map(g => { sc.row = g[0]; return [g, s.g.map(e => g.off.has(ekey(e)) ? null : this.ev(e, sc))]; })); gs.sort((a, b) => ordcmp(kv.get(a), kv.get(b), nl) || a.off.size - b.off.size); }
         all.forEach(e => walk(e, x => { if (x.k === "agg") return false; const k = ekey(x); if (gk.has(k)) x.gk = k; }));
       } else if (s.g) gs = part(s.g.map((_, i) => i));
-      if (TR && s.g) this.step("GROUP BY", gs.length, [...s.g.map(g => ({ n: g.k === "col" ? g.n : "GROUP KEY", ty: this.ty(g) })), { n: "ROWS IN GROUP", ty: "N" }], gs.map(g => { sc.row = g[0]; return [...s.g.map(x => g.off && g.off.has(ekey(x)) ? null : this.ev(x, sc)), g.length]; }), { was: rows.length });
-      if (nest) emit({ ...sc, groups: gs, grp: [], row: null }); else gs.forEach(g => { const c = { ...sc, grp: g, row: g[0] || null, off: g.off }; if (!s.h || this.ev(s.h, c) === true) put(c); }); if (!nest) flush(); if (TR && s.h) this.step("HAVING", out.length, cols, out, { was: gs.length });
+      if (TR && s.g) this.step("GROUP BY", gs.length, [...s.g.map(g => ({ n: g.k === "col" ? g.n : "GROUP KEY", ty: this.ty(g) })), { n: "ROWS IN GROUP", ty: "N" }], gs.map(g => { sc.row = g[0]; return [...s.g.map(x => g.off && g.off.has(ekey(x)) ? null : this.ev(x, sc)), g.length]; }), { was: rows.length, p: (m => gs.slice(0, 50).map(g => g.map(r => m.get(r)).filter(i => i !== undefined)))(new Map(rows.map((r, i) => [r, i]))) });
+      const kept = []; if (nest) emit({ ...sc, groups: gs, grp: [], row: null }); else gs.forEach((g, gi) => { const c = { ...sc, grp: g, row: g[0] || null, off: g.off }; if (!s.h || this.ev(s.h, c) === true) { kept.push(gi); put(c); } }); if (!nest) flush(); if (TR && s.h) this.step("HAVING", out.length, cols, out, { was: gs.length, p: kept.slice(0, 50).map(i => [i]) }); if (TR && !s.g && !s.h) this.tr.all = gs.slice(0, 50).map(g => g.map(r => rows.indexOf(r)).filter(i => i >= 0)); if (TR && nest) this.tr.all = [gs.map((_, i) => i)];
     } else { let rn = 0; rows.forEach(r => { this.tick(); if (wins.length) return put({ ...sc, row: r, rn: ++rn }); sc.row = r; sc.rn = ++rn; emit(sc); }); flush(); }
-    if (TR) this.step("SELECT", out.length, cols, out);
-    if (s.d) { const was = out.length, xs = new Set(ex.map(ekey)); oe.forEach(e => { if (!xs.has(ekey(e))) ora(1791, "not a SELECTed expression: with DISTINCT, ORDER BY can only use selected expressions", e.p); }); const sn = new Set(), keep = out.map(r => { const k = rkey(r); return sn.has(k) ? false : sn.add(k); }); ks = ks.filter((_, i) => keep[i]); out = out.filter((_, i) => keep[i]); if (TR) this.step("DISTINCT", out.length, cols, out, { was }); }
-    if (O) { const ix = out.map((_, i) => i).sort((a, b) => ordcmp(ks[a], ks[b], ord) || a - b); out = ix.map(i => out[i]); ks = ix.map(i => ks[i]); if (TR) this.step("ORDER BY", out.length, cols, out); }
+    if (TR) this.step("SELECT", out.length, cols, out, { p: this.tr.all || out.slice(0, 50).map((_, i) => [i]) });
+    if (s.d) { const was = out.length, xs = new Set(ex.map(ekey)); oe.forEach(e => { if (!xs.has(ekey(e))) ora(1791, "not a SELECTed expression: with DISTINCT, ORDER BY can only use selected expressions", e.p); }); const sn = new Set(), keep = out.map(r => { const k = rkey(r); return sn.has(k) ? false : sn.add(k); }); ks = ks.filter((_, i) => keep[i]); const old = out; out = out.filter((_, i) => keep[i]); if (TR) { const m = new Map(); old.forEach((r, i) => { const k = rkey(r); m.has(k) ? m.get(k).push(i) : m.set(k, [i]); }); this.step("DISTINCT", out.length, cols, out, { was, p: out.slice(0, 50).map(r => m.get(rkey(r))) }); } }
+    if (O) { const ix = out.map((_, i) => i).sort((a, b) => ordcmp(ks[a], ks[b], ord) || a - b); out = ix.map(i => out[i]); ks = ix.map(i => ks[i]); if (TR) this.step("ORDER BY", out.length, cols, out, { p: ix.slice(0, 50).map(i => [i]) }); }
     return { cols, rows: out, ks: O ? ks : null };
   }
 
