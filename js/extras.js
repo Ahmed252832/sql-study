@@ -6,7 +6,8 @@ if (!window.firstStart) OL.flag("Saved in this browser");
 
 /* ---------- progress link: the progress itself is packed into the part after #, which browsers never send to a server ---------- */
 const pipe = async (bytes, t) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(t)).arrayBuffer());
-async function pack() { const b = await pipe(new TextEncoder().encode(OL.backup()), new CompressionStream("deflate-raw")); let s = ""; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return `${location.origin}${location.pathname}#p=${btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`; }
+const short = () => { const o = JSON.parse(OL.backup()); delete o.data.att; return JSON.stringify(o); }; /* the last tests, question by question, would make the link too long */
+async function pack() { const b = await pipe(new TextEncoder().encode(short()), new CompressionStream("deflate-raw")); let s = ""; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return `${location.origin}${location.pathname}#p=${btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`; }
 async function unpack(p) { const b = Uint8Array.from(atob(p.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)), t = new TextDecoder().decode(await pipe(b, new DecompressionStream("deflate-raw"))), o = JSON.parse(t); if (o.app !== APP || !o.data || isNaN(new Date(o.saved))) throw new Error("not progress"); return { text: t, saved: o.saved }; }
 $("v-settings").addEventListener("click", async e => {
   if (!e.target.closest("#blink")) return; const m = $("bmsg");

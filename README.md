@@ -7,8 +7,8 @@ A free 20-day study plan for the Oracle AI Database SQL Associate exam (1Z0-171)
 ## What it does
 
 - **Study plan:** 20 days of about 4 hours, with video links, steps and a study timer
-- **SQL Lab:** lessons, tasks and broken queries to fix, run by a practice SQL engine in the browser
-- **Mock tests:** topic tests, two review tests and a full 60-question mock exam
+- **SQL Lab:** 87 lesson steps, 197 tasks and 38 broken queries, run by a practice SQL engine in the browser. It has three databases, and after each query it points out traps such as NOT IN with NULL
+- **Mock tests:** 318 questions in topic tests, review tests, a full 60-question mock exam or a test you build yourself. "Which query is right?" makes new wrong queries from the SQL tasks each time
 - **Progress:** estimated score, weak sections and study time
 - **Practice and reference:** flashcards, output drills, common functions and ORA errors
 

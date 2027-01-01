@@ -1,6 +1,6 @@
 /* Oracle-flavoured practice engine, part 3: binding, queries, DML, DDL. */
 {
-const { Ora, Lab, ora, lab, DT, IV, DAY, norm, roundN, tzName, TN, tyOf, badType, toStr: S, toNum: N, toDate, conv, cmp, vkey, rkey, addMonths, trimf, FN, FOREIGN, P, split, WIN } = OL;
+const { Ora, Lab, ora, lab, DT, IV, DAY, norm, roundN, tzName, TN, tyOf, badType, toStr: S, toNum: N, toDate, conv, cmp, vkey, rkey, addMonths, trimf, FN, FOREIGN, P, split, WIN, PAIR } = OL;
 const DEFV = { def: 1 }, dt = t => t === "D" || t === "T", first = a => a.find(Boolean), esc = c => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const uniqRows = l => { const m = new Map(); l.forEach(r => { const q = rkey(r); if (!m.has(q)) m.set(q, r); }); return [...m.values()]; };
 class Rel { constructor(cols, rows) { this.cols = cols; this.rows = rows; } } // cols: {t, n, ty, hid, used, inv}
@@ -11,7 +11,7 @@ function kids(e) {
     case "and": case "or": case "cmp": case "bin": return [e.l, e.r]; case "like": return [e.l, e.r, e.esc];
     case "in": case "quant": return [e.l, ...(e.r.l || [])]; case "btw": return [e.e, e.a, e.b]; case "trim": return [e.c, e.e];
     case "not": case "isnull": case "isbool": case "neg": case "par": case "cast": case "extract": return [e.e];
-    case "fn": case "grouping": return e.a; case "win": return [...e.a, ...e.pb, ...(e.ob || []).map(o => o.e)]; case "prior": case "croot": case "cpath": return [e.e]; case "agg": return [...e.a, ...(e.o || []).map(o => o.e)]; case "row": return e.l; case "case": return [e.e, ...e.w.flat(), e.el]; default: return [];
+    case "fn": case "grouping": return e.a; case "win": return [...e.a, ...e.pb, ...(e.ob || []).map(o => o.e), ...(e.o || []).map(o => o.e)]; case "prior": case "croot": case "cpath": return [e.e]; case "agg": return [...e.a, ...(e.o || []).map(o => o.e), ...(e.kp ? e.kp.o.map(o => o.e) : [])]; case "row": return e.l; case "case": return [e.e, ...e.w.flat(), e.el]; default: return [];
   }
 }
 function walk(e, f) { if (!e || f(e) === false) return; kids(e).forEach(x => walk(x, f)); }
@@ -36,7 +36,8 @@ class DB {
 
   /* ---------- data dictionary ---------- */
   dict(n) {
-    if (!/^(USER|ALL|DBA)_/.test(n) && !["DICTIONARY", "DICT", "TAB", "RECYCLEBIN"].includes(n)) return null;
+    if (!/^(USER|ALL|DBA)_/.test(n) && !["ROLE_SYS_PRIVS", "ROLE_TAB_PRIVS", "DICTIONARY", "DICT", "TAB", "RECYCLEBIN"].includes(n)) return null;
+    if (n === "ROLE_SYS_PRIVS") return new Rel(["ROLE", "PRIVILEGE", "ADMIN_OPTION"].map(n => ({ n, ty: "C" })), this.grants.filter(g => !g.on).map(g => [g.to, g.p, g.gro ? "YES" : "NO"])); if (n === "ROLE_TAB_PRIVS") return new Rel(["ROLE", "OWNER", "TABLE_NAME", "PRIVILEGE", "GRANTABLE"].map(n => ({ n, ty: "C" })), this.grants.filter(g => g.on).map(g => [g.to, "HR", g.on, g.p, g.gro ? "YES" : "NO"]));
     const own = /^(ALL|DBA)_/.test(n), b = n.replace(/^(USER|ALL|DBA)_/, ""), tabs = [...this.T.values()], all = m => [...m.values()], uc = tabs.flatMap(t => t.cs.map(c => [c, t])), keyed = uc.filter(([c]) => "PU".includes(c.ty) && !c.dis);
     const mk = (h, rows) => new Rel((own ? "OWNER " + h : h).split(" ").map(x => { const [q, t] = x.split(":"); return { n: q, ty: t || "C" }; }), own ? rows.map(r => ["HR", ...r]) : rows);
     switch (b) {
@@ -51,6 +52,7 @@ class DB {
       case "SYNONYMS": return mk("SYNONYM_NAME TABLE_OWNER TABLE_NAME", all(this.Y).filter(y => !y.pub || own).map(y => [y.n, "HR", y.t]));
       case "OBJECTS": return mk("OBJECT_NAME OBJECT_TYPE STATUS", [["TABLE", this.T], ["VIEW", this.V], ["SEQUENCE", this.Q], ["INDEX", this.I], ["SYNONYM", this.Y]].flatMap(([k, m]) => all(m).map(o => [o.n, k, "VALID"])));
       case "TAB_PRIVS": case "TAB_PRIVS_MADE": return mk("GRANTEE TABLE_NAME PRIVILEGE GRANTABLE", this.grants.filter(g => g.on).map(g => [g.to, g.on, g.p, g.gro ? "YES" : "NO"]));
+      case "ROLE_PRIVS": case "SYS_PRIVS": if (!own && b === "SYS_PRIVS") return new Rel(["USERNAME", "PRIVILEGE", "ADMIN_OPTION"].map(n => ({ n, ty: "C" })), ["CREATE SESSION", "CREATE TABLE", "CREATE VIEW", "CREATE SEQUENCE", "CREATE SYNONYM"].map(p => ["HR", p, "NO"])); break;
       case "RECYCLEBIN": return mk("ORIGINAL_NAME TYPE", this.bin.map(x => [x.t.n, "TABLE"]));
       case "TAB": return mk("TNAME TABTYPE", [...tabs.map(t => [t.n, "TABLE"]), ...all(this.V).map(v => [v.n, "VIEW"])]);
       case "DICTIONARY": case "DICT": return mk("TABLE_NAME COMMENTS", "TABLES TAB_COLUMNS CONSTRAINTS CONS_COLUMNS INDEXES IND_COLUMNS SEQUENCES VIEWS SYNONYMS OBJECTS TAB_PRIVS".split(" ").flatMap(x => ["USER_", "ALL_", "DBA_"].map(q => [q + x, "Dictionary view"])));
@@ -58,6 +60,8 @@ class DB {
     lab(`the dictionary view ${n}`);
   }
   nn(t, n) { return t.cs.some(k => "NP".includes(k.ty) && k.cols.includes(n)); }
+
+  rowid(r) { this.rids = this.rids || new WeakMap(); if (!this.rids.has(r)) this.rids.set(r, "AAAHRAAAFAAAA" + (this.ridn = (this.ridn || 46655) + 1).toString(36).toUpperCase().padStart(5, "0")); return this.rids.get(r); }
 
   /* ---------- FROM ---------- */
   source(r, sc) {
@@ -67,7 +71,7 @@ class DB {
     else if (r.k === "vals") { const e0 = { parent: sc }; r.rows.forEach(l => { if (l.length !== r.cols.length) ora(l.length > r.cols.length ? 913 : 947, l.length > r.cols.length ? "too many values" : "not enough values", r.p); l.forEach(e => this.bind(e, e0, "SELECT")); }); rel = new Rel(r.cols.map((n, i) => ({ n, ty: r.rows.map(l => this.ty(l[i])).find(Boolean) || null })), r.rows.map(l => l.map(e => this.ev(e, e0)))); }
     else {
       for (let s = sc; s && !rel; s = s.parent) if (s.cte && s.cte[r.n]) rel = s.cte[r.n];
-      if (!rel) { const n = this.real(r.n), t = this.T.get(n), v = this.V.get(n); rel = t ? new Rel(t.cols.map(c => ({ n: c.n, ty: c.ty.c, inv: c.inv })), t.rows) : v ? (q => new Rel(q.cols.map((c, i) => ({ n: v.cols[i], ty: c.ty })), q.rows))(this.query(new P(v.text).query(), null)) : n === "DUAL" ? new Rel([{ n: "DUMMY", ty: "C" }], [["X"]]) : this.dict(n) || this.noTab(r.n, r.p); }
+      if (!rel) { const n = this.real(r.n), t = this.T.get(n), v = this.V.get(n); rel = t && this.rid ? new Rel([...t.cols.map(c => ({ n: c.n, ty: c.ty.c, inv: c.inv })), { n: "ROWID", ty: "C", inv: 1 }], t.rows.map(x => [...x, this.rowid(x)])) : t ? new Rel(t.cols.map(c => ({ n: c.n, ty: c.ty.c, inv: c.inv })), t.rows) : v ? (q => new Rel(q.cols.map((c, i) => ({ n: v.cols[i], ty: c.ty })), q.rows))(this.query(new P(v.text).query(), null)) : n === "DUAL" ? new Rel([{ n: "DUMMY", ty: "C" }], [["X"]]) : this.dict(n) || this.noTab(r.n, r.p); }
     }
     const t = r.a || (r.k === "tab" ? r.n : null); return new Rel(rel.cols.map(c => ({ t, n: c.n, ty: c.ty, inv: c.inv })), rel.rows);
   }
@@ -96,8 +100,12 @@ class DB {
   }
   from(f, sc) {
     if (f.k !== "join") return this.source(f, sc);
+    if (f.r.lat) { /* LATERAL and APPLY: the right side runs once for every row on the left */
+      const L = this.from(f.l, sc), s = { rel: new Rel(L.cols, null), parent: sc }, one = row => { s.row = row; return this.source(f.r, s); }, E = one(L.rows[0] || L.cols.map(() => null)), cols = [...L.cols, ...E.cols], s2 = { rel: new Rel(cols, null), parent: sc }; if (f.on) { this.bind(f.on, s2, "ON"); this.bool(f.on); }
+      const rows = L.rows.flatMap(l => { this.tick(); const m = one(l).rows.map(x => l.concat(x)).filter(x => { if (!f.on) return true; s2.row = x; return this.ev(f.on, s2) === true; }); return m.length || f.ty !== "LEFT" ? m : [l.concat(E.cols.map(() => null))]; }); if (f.ty === "RIGHT" || f.ty === "FULL") ora(1799, "a lateral view can't be on this side of an outer join", f.p); return this.jstep({ ...f, ty: f.ap || f.ty }, sc, L, { rows: [] }, new Rel(cols, rows));
+    }
     const L = this.from(f.l, sc), R = this.from(f.r, sc), nl = L.cols.length, cols = [...L.cols, ...R.cols]; let us = f.us;
-    if (f.nat) us = L.cols.filter(c => !c.hid && R.cols.some(d => !d.hid && d.n === c.n)).map(c => c.n);
+    if (f.nat) us = L.cols.filter(c => !c.hid && c.n !== "ROWID" && R.cols.some(d => !d.hid && d.n === c.n)).map(c => c.n);
     if (us && us.length) {
       const find = (r, n) => { const h = r.cols.map((c, i) => c.n === n && !c.hid ? i : -1).filter(i => i >= 0); if (!h.length) ora(904, `"${n}": invalid identifier: USING needs the column in both tables`, f.p); if (h.length > 1) ora(918, `${n}: column ambiguously specified`, f.p); return h[0]; };
       const pr = us.map(n => [find(L, n), find(R, n)]), J = this.join(L, R, f.ty, (l, r) => pr.every(([i, j]) => l[i] !== null && r[j] !== null && cmp(l[i], r[j]) === 0)), hide = new Set(pr.flatMap(([i, j]) => [i, nl + j]));
@@ -106,7 +114,7 @@ class DB {
     let on; if (f.on) { const s = { rel: new Rel(cols, null), parent: sc }; this.bind(f.on, s, "ON"); this.bool(f.on); on = (l, r) => { s.row = l.concat(r); return this.ev(f.on, s) === true; }; }
     return this.jstep(f, sc, L, R, new Rel(cols, this.join(L, R, f.ty, on)));
   }
-  jstep(f, sc, L, R, rel) { if (this.tr && this.tr.sc === sc) this.step((f.nat ? "NATURAL " : "") + (f.ty === "INNER" ? "JOIN" : f.ty === "CROSS" ? "CROSS JOIN" : f.ty + " OUTER JOIN"), rel.rows.length, rel.cols, rel.rows, { l: L.rows.length, r: R.rows.length }); return rel; }
+  jstep(f, sc, L, R, rel) { if (this.tr && this.tr.sc === sc) this.step((f.nat ? "NATURAL " : "") + (f.ap ? f.ap : f.ty === "INNER" ? "JOIN" : f.ty === "CROSS" ? "CROSS JOIN" : f.ty + " OUTER JOIN"), rel.rows.length, rel.cols, rel.rows, { l: L.rows.length, r: R.rows.length }); return rel; }
 
   /* ---------- binding ---------- */
   res(e, sc) {
@@ -127,7 +135,7 @@ class DB {
       if (x.k === "win" && where && !["SELECT", "ORDER BY"].includes(where)) ora(30483, `window functions are not allowed here (${where}). Put the query in a subquery and filter outside`, x.p);
       if (x.k === "agg" && where && !["SELECT", "HAVING", "ORDER BY"].includes(where)) ora(934, `group function is not allowed here (${where})`, x.p);
       if (x.k === "fn") {
-        const f = FN[x.n]; if (!f) { if (FOREIGN[x.n]) ora(904, `"${x.n}": invalid identifier. ${x.n} is not an Oracle function. ${FOREIGN[x.n]}`, x.p); if (/^(RANK|DENSE_RANK|ROW_NUMBER|LAG|LEAD|NTILE|GROUPING|COLLECT|JSON_\w+|XML\w+|SOUNDEX|NEW_TIME|WIDTH_BUCKET|BITAND|USERENV|SYS_\w+|TZ_OFFSET|TO_CLOB|TO_BOOLEAN|DUMP|VSIZE|LN|LOG|EXP|SIN|COS|TAN|REMAINDER|NANVL|REGEXP_INSTR|ANY_VALUE|TO_NCHAR|RAWTOHEX|HEXTORAW|CHARTOROWID|ORA_HASH)$/.test(x.n)) lab(`the function ${x.n}`, x.p); ora(904, `"${x.n}": invalid identifier. The lab doesn't know a function with this name`, x.p); }
+        const f = FN[x.n]; if (!f) { if (FOREIGN[x.n]) ora(904, `"${x.n}": invalid identifier. ${x.n} is not an Oracle function. ${FOREIGN[x.n]}`, x.p); if (/^(RANK|DENSE_RANK|ROW_NUMBER|LAG|LEAD|NTILE|GROUPING|COLLECT|JSON_\w+|XML\w+|SOUNDEX|NEW_TIME|WIDTH_BUCKET|BITAND|USERENV|SYS_\w+|TZ_OFFSET|TO_CLOB|TO_BOOLEAN|DUMP|VSIZE|LN|LOG|EXP|SIN|COS|TAN|REMAINDER|NANVL|REGEXP_INSTR|ANY_VALUE|TO_NCHAR|STANDARD_HASH|UNISTR|COMPOSE|DECOMPOSE|REGR_\w+|NLS_\w+|CUBE_\w+|CON_\w+|ORA_\w+|VECTOR\w*|POWERMULTISET|CARDINALITY|SCN_TO_TIMESTAMP|DEPTH|PATH|RAWTOHEX|HEXTORAW|CHARTOROWID|ORA_HASH)$/.test(x.n)) lab(`the function ${x.n}`, x.p); ora(904, `"${x.n}": invalid identifier. The lab doesn't know a function with this name`, x.p); }
         if (!f[1] && !x.np) ora(923, `${x.n} takes no parentheses`, x.p); if (x.a.length < f[0]) ora(938, `not enough arguments for function ${x.n}`, x.p); if (x.a.length > f[1]) ora(939, `too many arguments for function ${x.n}`, x.p);
       }
       if (x.k === "seq" && ["WHERE", "ON", "GROUP BY", "HAVING", "ORDER BY"].includes(where)) ora(2287, "sequence number not allowed here", x.p);
@@ -143,7 +151,7 @@ class DB {
         return [a, b].find(t => t === "Y" || t === "S") || "N";
       }
       case "fn": { const f = FN[e.n], t = e.a.map(x => this.ty(x)); if (e.n === "COALESCE") this.same(t, e.a); return typeof f[2] === "function" ? f[2](t) || null : f[2]; }
-      case "agg": { const t = e.a[0] ? this.ty(e.a[0]) : null; if (e.n === "COUNT") return "N"; if (e.n === "LISTAGG") return "C"; if (e.n === "MIN" || e.n === "MAX") return t; if (dt(t)) badType(t, "NUMBER", e.p); return "N"; }
+      case "agg": { const t = e.a[0] ? this.ty(e.a[0]) : null; if (e.n === "COUNT") return "N"; if (e.n === "LISTAGG") return "C"; if (/^(MIN|MAX|ANY_VALUE|STATS_MODE|PERCENTILE_DISC)$/.test(e.n)) return t; if (dt(t)) badType(t, "NUMBER", e.p); return "N"; }
       case "case": { const l = [...e.w.map(w => w[1]), ...(e.el ? [e.el] : [])], t = l.map(x => this.ty(x)); this.same(t, l); return first(t) || null; }
       case "cast": return e.ty.c; case "trim": return "C"; case "scalar": return e.q.ty0 || null; case "row": case "def": return null; default: return "B";
     }
@@ -216,15 +224,20 @@ class DB {
     let s = sc; while (s && !s.grp) s = s.parent; if (!s) ora(934, "group function is not allowed here", e.p);
     if (s.groups) return this.fold(e, s.groups.map(g => this.ev(e.a[0], { ...s, grp: g, row: g[0], groups: null })), "");
     if (e.star) return s.grp.length; const s2 = { ...s, grp: null, off: null }; let rows = s.grp;
+    if (e.kp) { const ks = new Map(rows.map(r => { s2.row = r; return [r, e.kp.o.map(o => this.ev(o.e, s2))]; })); let b = null; rows.forEach(r => { const c = b === null ? -1 : ordcmp(ks.get(r), b, e.kp.o); if (e.kp.last ? b === null || c > 0 : c < 0) b = ks.get(r); }); rows = rows.filter(r => ordcmp(ks.get(r), b, e.kp.o) === 0); }
     if (e.o) { const ks = new Map(rows.map(r => { s2.row = r; return [r, e.o.map(o => this.ev(o.e, s2))]; })); rows = [...rows].sort((a, b) => ordcmp(ks.get(a), ks.get(b), e.o)); }
+    if (PAIR.test(e.n)) return this.pair(e, rows.map(r => { s2.row = r; return [this.ev(e.a[0], s2), this.ev(e.a[1], s2)]; }));
     return this.fold(e, rows.map(r => { this.tick(); s2.row = r; return this.ev(e.a[0], s2); }), e.a[1] ? S(this.ev(e.a[1], sc)) ?? "" : "");
   }
+  pair(e, l) { l = l.filter(x => x[0] !== null && x[1] !== null).map(x => x.map(N)); const n = l.length, m = i => l.reduce((a, x) => a + x[i], 0) / n, [a, b] = [m(0), m(1)], c = l.reduce((s, x) => s + (x[0] - a) * (x[1] - b), 0), v = i => l.reduce((s, x) => s + (x[i] - (i ? b : a)) ** 2, 0); if (!n || (n < 2 && e.n !== "COVAR_POP")) return null; if (e.n === "CORR") { const d = Math.sqrt(v(0) * v(1)); return d ? norm(c / d) : null; } return norm(c / (e.n === "COVAR_POP" ? n : n - 1)); }
   fold(e, vs, sep) {
     vs = vs.filter(v => v !== null); if (e.d) vs = [...new Map(vs.map(v => [vkey(v), v])).values()]; const n = vs.length; if (e.n === "COUNT") return n; if (!n) return null;
     return this.at(e.p, () => {
-      if (e.n === "MIN") return vs.reduce((a, b) => cmp(a, b) <= 0 ? a : b); if (e.n === "MAX") return vs.reduce((a, b) => cmp(a, b) >= 0 ? a : b); if (e.n === "LISTAGG") return vs.map(S).join(sep);
+      if (e.n === "MIN") return vs.reduce((a, b) => cmp(a, b) <= 0 ? a : b); if (e.n === "MAX") return vs.reduce((a, b) => cmp(a, b) >= 0 ? a : b); if (e.n === "LISTAGG") return vs.map(S).join(sep); if (e.n === "ANY_VALUE") return vs[0];
+      if (e.n === "STATS_MODE") { const c = new Map(); vs.forEach(v => { const k = vkey(v); c.set(k, [(c.get(k) || [0])[0] + 1, v]); }); return [...c.values()].reduce((a, b) => b[0] > a[0] ? b : a)[1]; }
+      if (/^PERCENTILE/.test(e.n)) { const q = Number(sep); if (!(q >= 0 && q <= 1)) ora(30495, "The percentile value should be a number between 0 and 1."); if (e.n === "PERCENTILE_DISC") return vs[Math.max(0, Math.ceil(q * n) - 1)]; const x = vs.map(N), i = q * (n - 1), lo = Math.floor(i); return norm(x[lo] + (i - lo) * ((x[lo + 1] ?? x[lo]) - x[lo])); }
       vs = vs.map(N); const sum = norm(vs.reduce((a, b) => a + b, 0)); if (e.n === "SUM") return sum; if (e.n === "AVG") return norm(sum / n); if (e.n === "MEDIAN") { vs.sort((a, b) => a - b); return n % 2 ? vs[n >> 1] : norm((vs[n / 2 - 1] + vs[n / 2]) / 2); }
-      const v = n < 2 ? 0 : vs.reduce((a, b) => a + (b - sum / n) ** 2, 0) / (n - 1); return norm(e.n === "VARIANCE" ? v : Math.sqrt(v));
+      const po = /_POP$/.test(e.n); if (/_SAMP$/.test(e.n) && n < 2) return null; const v = n < 2 ? 0 : vs.reduce((a, b) => a + (b - sum / n) ** 2, 0) / (po ? n : n - 1); return norm(/^VAR/.test(e.n) ? v : Math.sqrt(v));
     });
   }
   seqv(e, sc) {
@@ -258,7 +271,7 @@ class DB {
   windows(ws, cs) {
     cs.forEach(c => { c.wv = new Map(); });
     for (const w of ws) {
-      const part = new Map(), V = new Map(); cs.forEach(c => { this.tick(); const k = rkey(w.pb.map(e => this.ev(e, c))); V.set(c, { o: w.ob ? w.ob.map(o => this.ev(o.e, c)) : [], v: w.a[0] ? this.ev(w.a[0], c) : 1 }); part.has(k) ? part.get(k).push(c) : part.set(k, [c]); });
+      const part = new Map(), V = new Map(); cs.forEach(c => { this.tick(); const k = rkey(w.pb.map(e => this.ev(e, c))); V.set(c, { o: w.ob ? w.ob.map(o => this.ev(o.e, c)) : [], v: w.a[0] ? this.ev(w.a[0], c) : 1, z: w.o ? w.o.map(o => this.ev(o.e, c)) : null, s: w.o && w.a[1] ? S(this.ev(w.a[1], c)) ?? "" : "" }); part.has(k) ? part.get(k).push(c) : part.set(k, [c]); });
       for (const P1 of part.values()) {
         const l = w.ob ? P1.map((c, i) => [c, i]).sort((a, b) => ordcmp(V.get(a[0]).o, V.get(b[0]).o, w.ob) || a[1] - b[1]).map(x => x[0]) : P1, n = l.length, K = l.map(c => rkey(V.get(c).o)), lo = [], hi = []; for (let i = 0; i < n; i++) lo[i] = i && K[i] === K[i - 1] ? lo[i - 1] : i; for (let i = n - 1; i >= 0; i--) hi[i] = i < n - 1 && K[i] === K[i + 1] ? hi[i + 1] : i; let dr = 0;
         const num = (e, c, d) => e ? N(this.ev(e, c)) : d, val = i => i >= 0 && i < n ? V.get(l[i]).v : undefined, at = i => { const z = V.get(l[i]).o[0]; return z === null ? null : z instanceof DT ? z.ms / DAY : N(z); };
@@ -272,10 +285,10 @@ class DB {
           switch (w.n) {
             case "ROW_NUMBER": r = i + 1; break; case "RANK": r = lo[i] + 1; break; case "DENSE_RANK": r = dr; break; case "PERCENT_RANK": r = n > 1 ? norm(lo[i] / (n - 1)) : 0; break; case "CUME_DIST": r = norm((hi[i] + 1) / n); break;
             case "NTILE": { const k = Math.max(1, Math.trunc(num(w.a[0], c))), q = Math.floor(n / k), m = n % k; r = i < m * (q + 1) ? Math.floor(i / (q + 1)) + 1 : m + Math.floor((i - m * (q + 1)) / (q || 1)) + 1; break; }
-            case "LAG": case "LEAD": { const k = num(w.a[1], c, 1); r = val(i + (w.n === "LAG" ? -k : k)); if (r === undefined) r = w.a[2] ? this.ev(w.a[2], c) : null; break; }
-            case "FIRST_VALUE": r = a <= b ? val(a) : null; break; case "LAST_VALUE": r = a <= b ? val(b) : null; break; case "NTH_VALUE": { const j = a + num(w.a[1], c) - 1; r = j <= b ? val(j) : null; break; }
+            case "LAG": case "LEAD": { const k = num(w.a[1], c, 1); const st = w.n === "LAG" ? -1 : 1; if (w.ig) { let j = i, m = k; while (m > 0) { j += st; if (j < 0 || j >= n) break; if (val(j) !== null) m--; } r = val(j); } else r = val(i + st * k); if (r === undefined) r = w.a[2] ? this.ev(w.a[2], c) : null; break; }
+            case "FIRST_VALUE": case "LAST_VALUE": case "NTH_VALUE": { const q = []; for (let j = a; j <= b; j++) if (!w.ig || val(j) !== null) q.push(val(j)); r = w.n === "FIRST_VALUE" ? q[0] : w.n === "LAST_VALUE" ? q[q.length - 1] : q[num(w.a[1], c) - 1]; break; }
             case "RATIO_TO_REPORT": { const t = this.fold({ n: "SUM", p: w.p }, l.map(x => V.get(x).v), ""); r = t && V.get(c).v !== null ? norm(N(V.get(c).v) / t) : null; break; }
-            default: { const q = []; for (let j = a; j <= b; j++) { this.tick(); q.push(val(j)); } r = w.star ? q.length : this.fold({ n: w.n, d: w.d, p: w.p }, q, ""); }
+            default: { let q = []; for (let j = a; j <= b; j++) { this.tick(); q.push(j); } if (w.o) q.sort((x, y) => ordcmp(V.get(l[x]).z, V.get(l[y]).z, w.o) || x - y); r = w.star ? q.length : this.fold({ n: w.n, d: w.d, p: w.p }, q.map(val), V.get(c).s); }
           }
           c.wv.set(w, r ?? null);
         }
@@ -349,15 +362,15 @@ class DB {
     });
   }
   target(t) { // a table, or a simple view over one
-    const n = this.real(t.n), b = this.T.get(n); if (b) { if (b.ro) ora(12081, `update operation not allowed on table "HR"."${n}"`, t.p); return { tab: b, map: Object.fromEntries(b.cols.map(c => [c.n, c.n])), vis: b.cols.filter(c => !c.inv).map(c => c.n) }; }
-    const v = this.V.get(n); if (!v) { if (n === "DUAL" || this.dict(n)) ora(1031, "insufficient privileges", t.p); this.noTab(t.n, t.p); }
-    if (v.ro) ora(42399, "cannot perform a DML operation on a read-only view", t.p); const q = new P(v.text).query(), s = q.b;
+    const n = t.q ? null : this.real(t.n), b = this.T.get(n); if (b) { if (b.ro) ora(12081, `update operation not allowed on table "HR"."${n}"`, t.p); return { tab: b, map: Object.fromEntries(b.cols.map(c => [c.n, c.n])), vis: b.cols.filter(c => !c.inv).map(c => c.n) }; }
+    const v = t.q ? {} : this.V.get(n); if (!v) { if (n === "DUAL" || this.dict(n)) ora(1031, "insufficient privileges", t.p); this.noTab(t.n, t.p); }
+    if (v.ro) ora(42399, "cannot perform a DML operation on a read-only view", t.p); const q = t.q || new P(v.text).query(), s = q.b;
     if (s.k !== "sel" || s.d || s.g || s.h || q.f || s.items.some(i => i.e && hasAgg(i.e))) ora(1732, "data manipulation operation not legal on this view", t.p); if (s.from.length !== 1 || s.from[0].k !== "tab") lab("DML through a join view", t.p);
-    const B = this.target(s.from[0]), map = {}; let i = 0; s.items.forEach(it => { if (it.star) B.vis.forEach(c => { map[v.cols[i++]] = B.map[c]; }); else map[v.cols[i++]] = it.e.k === "col" ? B.map[it.e.n] : null; });
+    const B = this.target(s.from[0]), map = {}; let i = 0; if (t.q) v.cols = s.items.flatMap(it => it.star ? B.vis : [it.a || (it.e.k === "col" ? it.e.n : "\u0001" + i)]); s.items.forEach(it => { if (it.star) B.vis.forEach(c => { map[v.cols[i++]] = B.map[c]; }); else map[v.cols[i++]] = it.e.k === "col" ? B.map[it.e.n] : null; });
     return { tab: B.tab, map, vis: [...v.cols], wh: s.wh, chk: v.chk, al: s.from[0].a || s.from[0].n };
   }
   col(G, n, p) { if (!(n in G.map)) ora(904, `"${n}": invalid identifier`, p); if (!G.map[n]) ora(1733, "virtual column not allowed here", p); return G.tab.cols.findIndex(c => c.n === G.map[n]); }
-  seen(G, a) { const inv = Object.fromEntries(Object.entries(G.map).map(([k, v]) => [v, k])); return new Rel(G.tab.cols.map(c => ({ t: a, n: inv[c.n] || "\u0000", ty: c.ty.c })), G.tab.rows); }
+  seen(G, a) { const inv = Object.fromEntries(Object.entries(G.map).map(([k, v]) => [v, k])); return new Rel(G.tab.cols.map(c => ({ t: a, n: inv[c.n] || "\u0000", ty: c.ty.c })).concat(this.rid ? [{ t: a, n: "ROWID", ty: "C", inv: 1 }] : []), G.tab.rows); }
   inView(G, row) { if (!G.wh) return true; if (!G.ws) { G.ws = this.tabScope(G.tab, G.al); this.bind(G.wh, G.ws, "WHERE"); } G.ws.row = row; return this.ev(G.wh, G.ws) === true; }
   mkrow(G, cols, vals, p) {
     const t = G.tab, row = t.cols.map(() => undefined); cols.forEach((n, i) => { const k = this.col(G, n, p), c = t.cols[k], v = vals[i]; if (v === DEFV) return; if (c.virt) ora(54013, "INSERT operation disallowed on virtual columns", p); if (c.ga) ora(32795, "cannot insert into a generated always identity column", p); row[k] = this.fit(v, c, t, p); });
@@ -400,10 +413,16 @@ class DB {
   setter(G, sets, sc) {
     const t = G.tab, used = new Set(), key = (n, p) => { const k = this.col(G, n, p); if (used.has(k)) ora(957, `${n}: duplicate column name`, p); used.add(k); if (t.cols[k].virt) ora(54017, "UPDATE operation disallowed on virtual columns", p); if (t.cols[k].ga) ora(32796, "cannot update a generated always identity column", p); return k; };
     const fs = sets.map(x => { if (x.cs) { const ks = x.cs.map(c => key(c, x.p)); return n => { const v = this.sub(x.q, sc, ks.length, x.p); ks.forEach((k, i) => { n[k] = this.fit(v[i], t.cols[k], t, x.p); }); }; } const k = key(x.c, x.p), c = t.cols[k]; this.bind(x.e, sc, "SET"); return n => { const v = this.ev(x.e, sc); n[k] = v === DEFV ? this.defv(c, t, x.p) : this.fit(v, c, t, x.p); }; });
-    return r => { const n = [...r]; fs.forEach(f => f(n)); this.virt(t, n); return n; };
+    return r => { const n = [...r]; fs.forEach(f => f(n)); this.virt(t, n); if (this.rids?.has(r)) this.rids.set(n, this.rids.get(r)); return n; };
   }
-  hits(G, s, sc) { if (s.wh) { this.bind(s.wh, sc, "WHERE"); this.bool(s.wh); } return r => { this.tick(); sc.row = r; return this.inView(G, r) && (!s.wh || this.ev(s.wh, sc) === true); }; }
-  upd(s) { const G = this.target(s.t), t = G.tab, sc = { rel: this.seen(G, s.t.a || s.t.n), parent: null }, hit = this.hits(G, s, sc), f = this.setter(G, s.s, sc), old = [], nw = []; t.rows = t.rows.map(r => { if (!hit(r)) return r; const n = f(r); old.push(r); nw.push(n); return n; }); this.verify(t, nw, true, s.t.p); this.children(t, old, true, s.t.p); this.viewChk(G, nw, s.t.p); if (!s.wh) this.note("This UPDATE has no WHERE clause, so it changed every row."); return nw.length; }
+  hits(G, s, sc) { if (s.wh) { this.bind(s.wh, sc, "WHERE"); this.bool(s.wh); } return r => { this.tick(); sc.row = this.rid ? [...r, this.rowid(r)] : r; return this.inView(G, r) && (!s.wh || this.ev(s.wh, sc) === true); }; }
+  upd(s) { const G = this.target(s.t), t = G.tab, sc = { rel: this.seen(G, s.t.a || s.t.n), parent: null }; if (s.fr) return this.updfrom(s, G, t, sc); const hit = this.hits(G, s, sc), f = this.setter(G, s.s, sc), old = [], nw = []; t.rows = t.rows.map(r => { if (!hit(r)) return r; const n = f(r); old.push(r); nw.push(n); return n; }); this.verify(t, nw, true, s.t.p); this.children(t, old, true, s.t.p); this.viewChk(G, nw, s.t.p); if (!s.wh) this.note("This UPDATE has no WHERE clause, so it changed every row."); return nw.length; }
+  /* UPDATE ... FROM, new in 23ai */
+  updfrom(s, G, t, T) {
+    const F = s.fr.map(f => this.from(f, { parent: null })).reduce((a, b) => new Rel([...a.cols, ...b.cols], this.join(a, b, "INNER"))), sc = { rel: new Rel([...T.rel.cols, ...F.cols], null), parent: null }; if (s.wh) { this.bind(s.wh, sc, "WHERE"); this.bool(s.wh); } const f = this.setter(G, s.s, sc), old = [], nw = [];
+    t.rows = t.rows.map(r => { if (!this.inView(G, r)) return r; let n = null; for (const x of F.rows) { this.tick(); sc.row = r.concat(x); if (s.wh && this.ev(s.wh, sc) !== true) continue; if (n) ora(30926, "unable to get a stable set of rows in the source tables", s.t.p); n = f(r); } if (!n) return r; old.push(r); nw.push(n); return n; });
+    this.verify(t, nw, true, s.t.p); this.children(t, old, true, s.t.p); this.viewChk(G, nw, s.t.p); return nw.length;
+  }
   del(s) { const G = this.target(s.t), t = G.tab, hit = this.hits(G, s, { rel: this.seen(G, s.t.a || s.t.n), parent: null }), gone = []; t.rows = t.rows.filter(r => { if (!hit(r)) return true; gone.push(r); return false; }); this.children(t, gone, false, s.t.p); if (!s.wh) this.note("This DELETE has no WHERE clause, so it removed every row."); return gone.length; }
   merge(s) {
     const G = this.target(s.t), t = G.tab, src = this.source(s.src, null), T = this.seen(G, s.t.a || s.t.n), nt = T.cols.length, sc = { rel: new Rel([...T.cols, ...src.cols], null), parent: null }, p = s.t.p; this.bind(s.on, sc, "ON"); this.bool(s.on);
@@ -520,7 +539,7 @@ class DB {
     if (m = /^\s*DEFINE\s+(\w+)\s*=\s*([^]*?)\s*$/i.exec(src)) { const n = m[1].toUpperCase(); this.def[n] = m[2].replace(/^(['"])(.*)\1$/, "$2"); return msg(`DEFINE ${n} = "${this.def[n]}"`); }
     if (m = /^\s*UNDEFINE\s+(\w+)/i.exec(src)) { delete this.def[m[1].toUpperCase()]; return msg(`${m[1].toUpperCase()} undefined.`); }
     if (/&\w/.test(src)) { const miss = new Set(); src = src.replace(/&(&?)(\w+)\.?/g, (q, d, n) => { n = n.toUpperCase(); const v = opt.vars && n in opt.vars ? opt.vars[n] : this.def[n]; if (v === undefined) miss.add(n); else if (d) this.def[n] = v; return v; }); if (miss.size) return { kind: "vars", vars: [...miss] }; }
-    const s = new P(src).stmt(), snap = this.snap();
+    this.rid = /\bROWID\b/i.test(src); const s = new P(src).stmt(), snap = this.snap();
     try {
       if (s.k === "query") { const r = this.query(s, null); this.lint(s); return { kind: "rows", cols: r.cols, rows: r.rows, ordered: r.ordered, keys: r.ks, notes: this.notes }; }
       const V = { ins: "inserted", insall: "inserted", upd: "updated", del: "deleted", merge: "merged" }[s.k]; if (V) { const n = this[s.k](s); this.dirty = true; this.lint(s); return { ...msg(`${n} row${n === 1 ? "" : "s"} ${V}.`), kind: "dml", n }; }
@@ -536,7 +555,7 @@ class DB {
   }
   /* run a query and record what each clause did, in the order Oracle evaluates them */
   trace(src) {
-    this.ops = 0; this.notes = []; const q = new P(src.replace(/&&?(\w+)\.?/g, (m, n) => this.def[n.toUpperCase()] ?? m)).stmt(); if (q.k !== "query") return null; const set = [], first = b => { if (b.k === "set") { set.push(b); return first(b.l); } return b.k === "sel" ? b : null; };
+    this.ops = 0; this.notes = []; this.rid = /\bROWID\b/i.test(src); const q = new P(src.replace(/&&?(\w+)\.?/g, (m, n) => this.def[n.toUpperCase()] ?? m)).stmt(); if (q.k !== "query") return null; const set = [], first = b => { if (b.k === "set") { set.push(b); return first(b.l); } return b.k === "sel" ? b : null; };
     this.tr = { q, s: q.b.k === "set" ? null : q.b.k === "sel" ? q.b : null, set, steps: [], sc: null }; if (q.b.k === "set") first(q.b); try { this.query(q, null); return this.tr.steps; } finally { this.tr = null; }
   }
   lint(s) {

@@ -2,7 +2,7 @@
 {
 const { ora, lab, DT, IV, DAY, UN, parseDate } = OL;
 const RES = new Set("ACCESS ADD ALL ALTER AND ANY AS ASC AUDIT BETWEEN BY CHAR CHECK CLUSTER COLUMN COMMENT COMPRESS CONNECT CREATE CURRENT DATE DECIMAL DEFAULT DELETE DESC DISTINCT DROP ELSE EXCLUSIVE EXISTS FILE FLOAT FOR FROM GRANT GROUP HAVING IDENTIFIED IMMEDIATE IN INCREMENT INDEX INITIAL INSERT INTEGER INTERSECT INTO IS LEVEL LIKE LOCK LONG MINUS MODE MODIFY NOT NULL NUMBER OF OFFLINE ON ONLINE OPTION OR ORDER PRIOR PUBLIC RAW RENAME RESOURCE REVOKE ROW ROWID ROWNUM ROWS SELECT SESSION SET SHARE SIZE SMALLINT START SYNONYM SYSDATE TABLE THEN TO TRIGGER UID UNION UNIQUE UPDATE USER VALIDATE VALUES VARCHAR VARCHAR2 VIEW WHENEVER WHERE WITH".split(" "));
-const AGG = new Set("COUNT SUM AVG MIN MAX STDDEV VARIANCE MEDIAN LISTAGG".split(" "));
+const AGG = new Set("COUNT SUM AVG MIN MAX STDDEV VARIANCE MEDIAN LISTAGG STATS_MODE ANY_VALUE APPROX_COUNT_DISTINCT STDDEV_POP STDDEV_SAMP VAR_POP VAR_SAMP CORR COVAR_POP COVAR_SAMP PERCENTILE_CONT PERCENTILE_DISC".split(" ")), PAIR = /^(CORR|COVAR_POP|COVAR_SAMP)$/;
 const WIN = new Set("ROW_NUMBER RANK DENSE_RANK PERCENT_RANK CUME_DIST NTILE LAG LEAD FIRST_VALUE LAST_VALUE NTH_VALUE RATIO_TO_REPORT".split(" "));
 const TYPES = new Set("VARCHAR2 VARCHAR NVARCHAR2 CHAR NCHAR NUMBER INTEGER INT SMALLINT DECIMAL NUMERIC FLOAT DATE TIMESTAMP CLOB BLOB NCLOB LONG RAW BOOLEAN BINARY_FLOAT BINARY_DOUBLE INTERVAL JSON BFILE".split(" "));
 const NOTALIAS = new Set("FROM WHERE GROUP HAVING ORDER UNION INTERSECT MINUS EXCEPT FETCH OFFSET FOR CONNECT START ON USING JOIN INNER LEFT RIGHT FULL CROSS NATURAL WHEN THEN ELSE END AND OR AS INTO VALUES SET RETURNING WITH LIMIT PIVOT UNPIVOT".split(" "));
@@ -60,7 +60,7 @@ class P {
   list(f) { const l = []; do l.push(f()); while (this.eop(",")); return l; }
   cols() { this.nop("("); const l = this.list(() => this.cn()); this.nop(")"); return l; }
   alias() { const t = this.c; if (t.t === "id" && (t.q || (!RES.has(t.v) && !NOTALIAS.has(t.v)))) { this.i++; return t.v; } }
-  end() { const t = this.c; if (t.t !== "eof") ora(933, t.v === "LIMIT" ? "SQL command not properly ended. Oracle has no LIMIT clause: use FETCH FIRST n ROWS ONLY" : `SQL command not properly ended, near ${this.s.slice(t.p, t.e)}`, t.p); }
+  end() { const t = this.c; if (this.any("PARTITION", "TABLESPACE", "STORAGE", "PARALLEL", "NOLOGGING", "ANNOTATIONS")) lab(`the ${t.v} option`, t.p); if (this.is("LOG") && this.pk().v === "ERRORS") lab("LOG ERRORS", t.p); if (this.any("RETURNING", "RETURN")) lab("RETURNING, which needs PL/SQL or bind variables", t.p); if (t.t !== "eof") ora(933, t.v === "LIMIT" ? "SQL command not properly ended. Oracle has no LIMIT clause: use FETCH FIRST n ROWS ONLY" : `SQL command not properly ended, near ${this.s.slice(t.p, t.e)}`, t.p); }
   skip() { while (this.c.t !== "eof") this.i++; }
   isq() { return this.is("SELECT") || this.is("WITH"); }
 
@@ -94,7 +94,7 @@ class P {
       return { e, a, src: this.s.slice(q, e1), p: q };
     });
     if (this.is("INTO")) lab("SELECT INTO, which belongs to PL/SQL", this.c.p);
-    if (this.eat("FROM")) s.from = this.list(() => this.fromItem());
+    if (this.eat("FROM")) { s.from = this.list(() => this.fromItem()); if (s.from.some(f => f.lat)) s.from = [s.from.reduce((l, r) => ({ k: "join", ty: "CROSS", l, r, p: r.p }))]; }
     else if (this.c.t !== "eof" && !this.op(")") && !this.any("WHERE", "UNION", "INTERSECT", "MINUS", "EXCEPT", "ORDER", "FETCH", "GROUP")) ora(923, "FROM keyword not found where expected", this.c.p);
     if (this.eat("WHERE")) s.wh = this.expr();
     for (let z = 0; z < 2; z++) { if (!s.sw && this.eat("START")) { this.need("WITH"); s.sw = this.expr(); } if (!s.cb && this.eat("CONNECT")) { this.need("BY"); s.nc = this.eat("NOCYCLE"); s.cb = this.expr(); } } if (s.sw && !s.cb) ora(1788, "CONNECT BY clause required in this query block", this.c.p);
@@ -117,10 +117,11 @@ class P {
     this.list(() => { const a = group(); sets = sets.flatMap(x => a.map(y => [...x, ...y])); }); if (multi) s.gs = sets;
   }
   tableRef() {
-    const p = this.c.p; let r; if (this.any("LATERAL", "TABLE", "JSON_TABLE", "XMLTABLE")) lab("LATERAL or table functions", p);
+    const p = this.c.p; let r; if (this.any("TABLE", "JSON_TABLE", "XMLTABLE", "GRAPH_TABLE") && this.pk().v === "(") lab("table functions", p); const lat = this.is("LATERAL") && this.pk().v === "(" ? (this.i++, 1) : 0;
     if (this.op("(") && this.pk().v === "VALUES") { this.i += 2; const rows = this.list(() => { this.nop("("); const l = this.list(() => this.expr()); this.nop(")"); return l; }); this.nop(")"); r = { k: "vals", rows, p }; }
-    else if (this.eop("(")) { if (this.isq() || this.op("(")) { const q = this.query(); this.nop(")"); r = { k: "sub", q, p }; } else { const f = this.fromItem(); this.nop(")"); return f; } } else r = { k: "tab", n: this.oname(), p };
+    else if (this.eop("(")) { if (this.isq() || this.op("(")) { const q = this.query(); this.nop(")"); r = { k: "sub", q, p, lat }; } else { const f = this.fromItem(); this.nop(")"); return f; } } else r = { k: "tab", n: this.oname(), p };
     if (this.any("PIVOT", "UNPIVOT")) r = this.pivot(r);
+    if (r.k === "tab" && this.any("SAMPLE") && (this.pk().v === "(" || this.pk().v === "BLOCK")) lab("SAMPLE, which reads a random part of a table", this.c.p); if (this.is("AS") && this.pk().v === "OF") lab("flashback queries (AS OF)", this.c.p); if (this.is("PARTITION") && this.pk().v === "(") lab("partitions", this.c.p);
     if (this.is("AS")) ora(933, "SQL command not properly ended. Oracle does not allow AS before a table alias", this.c.p);
     r.a = this.alias(); if (r.k === "vals") { if (!r.a || !this.op("(")) lab("a VALUES list without a name and column names, such as t (id, name)", this.c.p); r.cols = this.cols(); } if (this.any("PIVOT", "UNPIVOT")) { r = this.pivot(r); r.a = this.alias(); } return r;
   }
@@ -133,6 +134,7 @@ class P {
     let l = this.tableRef();
     for (; ;) {
       const p = this.c.p, nat = this.eat("NATURAL"); let ty = null;
+      if (this.any("CROSS", "OUTER") && this.pk().v === "APPLY") { const o = this.c.v; this.i += 2; const t = this.tableRef(); t.lat = 1; l = { k: "join", ty: o === "OUTER" ? "LEFT" : "CROSS", l, r: t, p, ap: o + " APPLY" }; continue; }
       if (this.eat("CROSS")) { this.need("JOIN"); l = { k: "join", ty: "CROSS", l, r: this.tableRef(), p }; continue; }
       if (this.eat("INNER")) ty = "INNER"; else if (ty = this.any("LEFT", "RIGHT", "FULL")) { this.i++; this.eat("OUTER"); }
       if (this.eat("JOIN")) ty = ty || "INNER"; else if (ty || nat) ora(905, "missing keyword (expected JOIN)", this.c.p); else return l;
@@ -189,7 +191,7 @@ class P {
       }
       if (v === "ROWNUM") { this.i++; return { k: "rownum", p }; }
       if (["SYSDATE", "SYSTIMESTAMP", "CURRENT_DATE", "CURRENT_TIMESTAMP", "LOCALTIMESTAMP", "USER", "UID", "SESSIONTIMEZONE", "DBTIMEZONE"].includes(v) && nx.v !== ".") { this.i++; return { k: "fn", n: v, a: [], p, np: 1 }; }
-      if (v === "LEVEL") { this.i++; return { k: "level", p }; } if (v === "CONNECT_BY_ISLEAF") { this.i++; return { k: "leaf", p }; } if (v === "ROWID") lab(v, p);
+      if (v === "LEVEL") { this.i++; return { k: "level", p }; } if (v === "CONNECT_BY_ISLEAF") { this.i++; return { k: "leaf", p }; } if (v === "ROWID" && nx.v !== ".") { this.i++; return { k: "col", n: v, tb: null, p }; }
       if (RES.has(v)) ora(936, "missing expression", p);
     }
     this.i++; const pr = [v]; while (this.op(".") && this.pk().t === "id") { this.i++; pr.push(this.c.v); this.i++; }
@@ -200,6 +202,7 @@ class P {
   interval(t) {
     const prec = () => { if (this.eop("(")) { while (!this.op(")")) this.i++; this.i++; } }, u = this.c.v; this.i++; prec(); let to; if (this.eat("TO")) { to = this.c.v; this.i++; prec(); }
     const s = t.v.trim(), neg = s[0] === "-" ? -1 : 1, b = s.replace(/^[-+]/, ""), bad = () => ora(1867, "the interval is invalid", t.p);
+    if (to && (u === "MONTH" || (u === "YEAR" && to !== "MONTH") || (UN[u] && !(Object.keys(UN).indexOf(to) > Object.keys(UN).indexOf(u))))) ora(905, `missing keyword: ${u} TO ${to} is not a valid interval`, t.p);
     if (u === "YEAR" || u === "MONTH") { if (to) { const m = /^(\d+)-(\d+)$/.exec(b) || bad(); if (+m[2] > 11) ora(1843, "An invalid month was specified.", t.p); return new IV("YM", neg * (m[1] * 12 + +m[2])); } if (!/^\d+$/.test(b)) bad(); return new IV("YM", neg * b * (u === "YEAR" ? 12 : 1)); }
     if (!UN[u]) bad(); if (!to) { if (!/^\d+(\.\d+)?$/.test(b)) bad(); return new IV("DS", neg * b * UN[u]); }
     const ord = Object.keys(UN), rg = ord.slice(ord.indexOf(u), ord.indexOf(to) + 1), a = b.split(/[ :]/).map(Number); if (a.length !== rg.length || a.some(isNaN)) bad(); return new IV("DS", neg * rg.reduce((x, y, i) => x + a[i] * UN[y], 0));
@@ -207,24 +210,28 @@ class P {
   fn() {
     const t = this.c, n = t.v; this.i += 2; const f = { k: AGG.has(n) ? "agg" : "fn", n, a: [], p: t.p };
     if (f.k === "agg") { if (this.eat("DISTINCT") || this.eat("UNIQUE")) f.d = true; else this.eat("ALL"); if (n === "COUNT" && this.eop("*")) f.star = true; }
-    if (!f.star && !this.op(")")) f.a = this.list(() => this.expr()); this.nop(")");
-    if (n === "LISTAGG" && this.eat("WITHIN")) { this.need("GROUP"); this.nop("("); this.need("ORDER"); this.need("BY"); f.o = this.order(); this.nop(")"); }
+    if (n === "JSON_OBJECT") { if (!this.op(")")) this.list(() => { this.eat("KEY"); f.a.push(this.expr()); if (!this.eat("VALUE") && !this.eop(":")) ora(40478, "missing VALUE or : in JSON_OBJECT", this.c.p); f.a.push(this.expr()); }); }
+    else if (!f.star && !this.op(")")) f.a = this.list(() => this.expr()); if (/^JSON_/.test(n) && this.any("RETURNING", "WITH", "ERROR", "DEFAULT", "NULL", "ABSENT", "STRICT")) lab(`this option of ${n}`, this.c.p);
+    const ig = () => { const w = this.any("IGNORE", "RESPECT"); if (!w) return; this.i++; this.need("NULLS"); if (!/^(LAG|LEAD|FIRST_VALUE|LAST_VALUE|NTH_VALUE)$/.test(n)) ora(30484, `IGNORE NULLS can't be used with ${n}`, t.p); f.ig = w === "IGNORE"; }; ig(); this.nop(")"); ig();
+    const pc = /^PERCENTILE_/.test(n); if ((n === "LISTAGG" || pc) && this.eat("WITHIN")) { this.need("GROUP"); this.nop("("); this.need("ORDER"); this.need("BY"); f.o = this.order(); this.nop(")"); } if (pc) { if (!f.o) ora(905, `missing keyword: ${n} needs WITHIN GROUP (ORDER BY ...)`, this.c.p); f.a = [f.o[0].e, f.a[0]]; }
+    if (f.k === "agg" && this.is("KEEP")) { this.i++; this.nop("("); this.need("DENSE_RANK"); const w = this.any("FIRST", "LAST"); if (!w) ora(905, "missing keyword (expected FIRST or LAST)", this.c.p); this.i++; this.need("ORDER"); this.need("BY"); f.kp = { last: w === "LAST", o: this.order() }; this.nop(")"); }
+    if (n === "APPROX_COUNT_DISTINCT") { f.n = "COUNT"; f.d = true; }
     if (n === "SYS_CONNECT_BY_PATH") { if (f.a.length !== 2) ora(909, "invalid number of arguments", t.p); return { k: "cpath", e: f.a[0], sep: f.a[1], p: t.p }; }
     if (n === "GROUPING" || n === "GROUPING_ID") { if (!f.a.length || (n === "GROUPING" && f.a.length > 1)) ora(909, "invalid number of arguments", t.p); return { k: "grouping", a: f.a, p: t.p }; }
-    if (this.any("IGNORE", "RESPECT")) lab("IGNORE NULLS", this.c.p);
+    if (this.is("FILTER") && this.pk().v === "(") lab("FILTER on a group function", this.c.p);
     if (this.eat("OVER")) return this.over(f); if (WIN.has(n)) ora(30484, `missing window specification for this function: ${n} needs OVER (...)`, t.p);
-    if (f.k === "agg" && !f.star && (!f.a.length || f.a.length > (n === "LISTAGG" ? 2 : 1))) ora(909, "invalid number of arguments", t.p);
+    if (f.k === "agg" && !f.star && (!f.a.length || f.a.length > (n === "LISTAGG" || pc || PAIR.test(n) ? 2 : 1) || (PAIR.test(n) && f.a.length < 2))) ora(909, "invalid number of arguments", t.p);
     return f;
   }
   over(f) {
-    const n = f.n, w = { k: "win", n, a: f.a, d: f.d, star: f.star, p: f.p, pb: [] }; if (f.k !== "agg" && !WIN.has(n)) ora(439, `${n} can't be used with OVER`, f.p);
-    const lim = { NTILE: [1, 1], LAG: [1, 3], LEAD: [1, 3], FIRST_VALUE: [1, 1], LAST_VALUE: [1, 1], NTH_VALUE: [2, 2], RATIO_TO_REPORT: [1, 1] }[n] || (WIN.has(n) ? [0, 0] : f.star ? [0, 0] : [1, 1]); if (f.a.length < lim[0] || f.a.length > lim[1]) ora(909, "invalid number of arguments", f.p);
+    const n = f.n, w = { k: "win", n, a: f.a, d: f.d, star: f.star, p: f.p, pb: [], ig: f.ig, o: f.o }; if (f.kp) lab("KEEP together with OVER", f.p); if (PAIR.test(n)) lab(`${n} with OVER`, f.p); if (f.k !== "agg" && !WIN.has(n)) ora(439, `${n} can't be used with OVER`, f.p);
+    const lim = { NTILE: [1, 1], LAG: [1, 3], LEAD: [1, 3], FIRST_VALUE: [1, 1], LAST_VALUE: [1, 1], NTH_VALUE: [2, 2], RATIO_TO_REPORT: [1, 1], LISTAGG: [1, 2], PERCENTILE_CONT: [2, 2], PERCENTILE_DISC: [2, 2] }[n] || (WIN.has(n) ? [0, 0] : f.star ? [0, 0] : [1, 1]); if (f.a.length < lim[0] || f.a.length > lim[1]) ora(909, "invalid number of arguments", f.p);
     this.nop("("); if (this.eat("PARTITION")) { this.need("BY"); w.pb = this.list(() => this.expr()); } if (this.eat("ORDER")) { this.need("BY"); w.ob = this.order(); }
     const u = this.any("ROWS", "RANGE"); if (u) {
       if (!w.ob) ora(30485, "missing ORDER BY expression in the window specification", this.c.p); this.i++; const end = () => { if (this.eat("UNBOUNDED")) { const d = this.any("PRECEDING", "FOLLOWING"); if (!d) ora(905, "missing keyword", this.c.p); this.i++; return [d === "PRECEDING" ? -1 : 1, null]; } if (this.eat("CURRENT")) { this.need("ROW"); return [0, null]; } const e = this.add(), d = this.any("PRECEDING", "FOLLOWING"); if (!d) ora(905, "missing keyword (expected PRECEDING or FOLLOWING)", this.c.p); this.i++; return [d === "PRECEDING" ? -1 : 1, e]; };
       if (this.eat("BETWEEN")) { const a = end(); this.need("AND"); w.fr = [u, a, end()]; } else w.fr = [u, end(), [0, null]];
     }
-    this.nop(")"); if (!w.ob && /^(ROW_NUMBER|RANK|DENSE_RANK|PERCENT_RANK|CUME_DIST|NTILE|LAG|LEAD)$/.test(n)) ora(30485, "missing ORDER BY expression in the window specification", f.p); if (w.d && w.ob) ora(30487, "ORDER BY not allowed here: DISTINCT can't be combined with ORDER BY in OVER", f.p); if (n === "LISTAGG") lab("LISTAGG with OVER", f.p); return w;
+    this.nop(")"); if (!w.ob && /^(ROW_NUMBER|RANK|DENSE_RANK|PERCENT_RANK|CUME_DIST|NTILE|LAG|LEAD)$/.test(n)) ora(30485, "missing ORDER BY expression in the window specification", f.p); if (w.o && w.ob) ora(30487, `ORDER BY not allowed here: ${n} takes its order from WITHIN GROUP`, f.p); if (w.d && w.ob) ora(30487, "ORDER BY not allowed here: DISTINCT can't be combined with ORDER BY in OVER", f.p); return w;
   }
   type() {
     const t = this.c; if (t.t !== "id") ora(902, "invalid datatype", t.p); this.i++; const ty = { n: t.v };
@@ -258,7 +265,7 @@ class P {
     }
     this.end(); return s;
   }
-  tgt() { if (this.op("(")) lab("DML on an inline view", this.c.p); const p = this.c.p; return { n: this.oname(), p, a: this.alias() }; }
+  tgt() { const p = this.c.p; if (this.op("(") && ["SELECT", "WITH"].includes(this.pk().v)) { this.i++; const q = this.query(); this.nop(")"); return { q, n: "", p, a: this.alias() }; } return { n: this.oname(), p, a: this.alias() }; }
   vals() { this.nop("("); const l = this.list(() => this.eat("DEFAULT") ? { k: "def" } : this.expr()); this.nop(")"); return l; }
   into() { this.need("INTO", 925, "missing INTO keyword"); const t = this.tgt(), r = { t, p: t.p }; if (this.op("(") && !["SELECT", "WITH"].includes(this.pk().v)) r.cols = this.cols(); return r; }
   ins() {
@@ -271,7 +278,7 @@ class P {
     const s = { k: "ins", ...this.into() }; if (this.eat("VALUES")) s.rows = this.list(() => this.vals()); else if (this.isq() || this.op("(")) s.q = this.query(); else ora(926, "missing VALUES keyword", this.c.p); return s;
   }
   sets() { return this.list(() => { const p = this.c.p; if (this.op("(")) { const cs = this.cols(); this.nop("="); this.nop("("); const q = this.query(); this.nop(")"); return { cs, q, p }; } let c = this.cn(); if (this.eop(".")) c = this.cn(); this.nop("="); return { c, e: this.eat("DEFAULT") ? { k: "def" } : this.expr(), p }; }); }
-  upd() { this.i++; const s = { k: "upd", t: this.tgt() }; this.need("SET", 971, "missing SET keyword"); s.s = this.sets(); if (this.is("FROM")) lab("UPDATE with a FROM clause", this.c.p); if (this.eat("WHERE")) s.wh = this.expr(); return s; }
+  upd() { this.i++; const s = { k: "upd", t: this.tgt() }; this.need("SET", 971, "missing SET keyword"); s.s = this.sets(); if (this.eat("FROM")) s.fr = this.list(() => this.fromItem()); if (this.eat("WHERE")) s.wh = this.expr(); return s; }
   del() { this.i++; if (this.op("*")) ora(903, "invalid table name: DELETE removes whole rows, so it takes no *", this.c.p); this.eat("FROM"); const s = { k: "del", t: this.tgt() }; if (this.eat("WHERE")) s.wh = this.expr(); return s; }
   merge() {
     this.i++; this.need("INTO", 925, "missing INTO keyword"); const s = { k: "merge", t: this.tgt() }; this.need("USING"); s.src = this.tableRef(); this.need("ON", 969, "missing ON keyword"); if (!this.op("(")) ora(906, "missing left parenthesis: the MERGE ON condition goes in parentheses", this.c.p); s.on = this.expr();
@@ -287,6 +294,7 @@ class P {
     if (this.eat("SEQUENCE")) return { k: "cseq", ine: this.ifx(1), n: this.name(), o: this.seqopt() };
     const uq = this.eat("UNIQUE"); this.eat("BITMAP");
     if (this.eat("INDEX")) { const s = { k: "cidx", uq, ine: this.ifx(1), n: this.name(953, "missing or invalid index name") }; this.need("ON", 969, "missing ON keyword"); s.t = this.oname(); this.nop("("); s.ex = this.list(() => { const a = this.c.p, e = this.expr(), x = this.s.slice(a, this.pk(-1).e).toUpperCase(); if (!this.eat("ASC")) this.eat("DESC"); return { e, s: x }; }); this.nop(")"); while (this.any("INVISIBLE", "VISIBLE", "ONLINE")) { if (this.c.v === "INVISIBLE") s.inv = true; this.i++; } return s; }
+    if (this.is("MATERIALIZED")) lab("materialized views", this.c.p); if (this.any("CLUSTER", "DATABASE", "TABLESPACE", "PROFILE", "DOMAIN", "CONTEXT", "PROPERTY")) lab(`CREATE ${this.c.v}`, this.c.p);
     const pub = this.eat("PUBLIC"); if (this.eat("SYNONYM")) { const s = { k: "csyn", ine: this.ifx(1), n: this.name(), pub, rep }; this.need("FOR"); s.t = this.oname(); return s; }
     if (this.eat("USER")) { const n = this.name(1935, "missing user or role name"); if (!this.any("IDENTIFIED", "NO")) ora(922, "missing or invalid option: CREATE USER needs IDENTIFIED BY", this.c.p); this.skip(); return { k: "role", n, u: 1 }; }
     if (this.eat("ROLE")) return { k: "role", n: this.name(1937, "missing or invalid role name") };
@@ -354,5 +362,5 @@ class P {
     if (this.eat("WITH")) { if (this.eat("ADMIN")) s.adm = 1; else { this.need("GRANT"); s.gro = 1; } this.need("OPTION"); } if (this.eat("CASCADE")) this.need("CONSTRAINTS"); return s;
   }
 }
-Object.assign(OL, { lex, split, P, AGG, WIN, RES });
+Object.assign(OL, { lex, split, P, AGG, WIN, RES, PAIR });
 }
